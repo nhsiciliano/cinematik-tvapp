@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Cinematik" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+    <color name="background">#0E1014</color>
+    <color name="accent">#F5B841</color>
+</resources>
