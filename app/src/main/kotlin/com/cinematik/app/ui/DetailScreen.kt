@@ -13,18 +13,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,8 +45,10 @@ import coil3.compose.AsyncImage
 import com.cinematik.app.data.CountryProviders
 import com.cinematik.app.data.MediaDetails
 import com.cinematik.app.data.MediaType
+import com.cinematik.app.data.StreamingIdLookup
 import com.cinematik.app.data.TmdbImages
 import com.cinematik.app.data.TmdbRepository
+import com.cinematik.app.data.WikidataRepository
 import com.cinematik.app.providers.AppLauncher
 import com.cinematik.app.providers.LaunchResult
 import com.cinematik.app.providers.ProviderCatalog
@@ -54,12 +61,15 @@ import java.util.Locale
 
 class DetailViewModel(
     private val repository: TmdbRepository,
-    private val type: MediaType,
-    private val id: Int,
+    private val wikidata: WikidataRepository,
+    val type: MediaType,
+    val id: Int,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<Loadable<MediaDetails>>(Loadable.Loading)
     val state: StateFlow<Loadable<MediaDetails>> = _state
+
+    private val idLookup = StreamingIdLookup(viewModelScope) { wikidata.streamingIds(type, id) }
 
     init {
         load()
@@ -77,20 +87,58 @@ class DetailViewModel(
             }
         }
     }
+
+    /** Link to this title inside [service], waiting briefly for the id lookup if it is still running. */
+    suspend fun titleUrl(service: StreamingService): String? =
+        service.titleLink(type, idLookup.awaitIds())
 }
 
 @Composable
-fun DetailScreen(viewModel: DetailViewModel) {
+fun DetailScreen(viewModel: DetailViewModel, onOpenSeasons: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     when (val current = state) {
         Loadable.Loading -> CenteredMessage("Cargando…")
         is Loadable.Failed -> CenteredMessage(current.message, "Reintentar", viewModel::load)
-        is Loadable.Ready -> DetailContent(current.value)
+        is Loadable.Ready -> DetailContent(
+            details = current.value,
+            showSeasons = viewModel.type == MediaType.TV && current.value.seasons.isNotEmpty(),
+            onOpenSeasons = onOpenSeasons,
+            resolveTitleUrl = viewModel::titleUrl,
+        )
     }
 }
 
 @Composable
-private fun DetailContent(details: MediaDetails) {
+private fun DetailContent(
+    details: MediaDetails,
+    showSeasons: Boolean,
+    onOpenSeasons: () -> Unit,
+    resolveTitleUrl: suspend (StreamingService) -> String?,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var notice by remember { mutableStateOf<String?>(null) }
+    var opening by remember { mutableStateOf(false) }
+
+    // One place for every "leave to another app" action, so they share the notice line.
+    val open: (StreamingService, suspend () -> String?) -> Unit = { service, link ->
+        if (!opening) {
+            opening = true
+            scope.launch {
+                notice = "Abriendo ${service.name}…"
+                val result = AppLauncher.open(context, service, link())
+                notice = when (result) {
+                    is LaunchResult.Opened -> null
+                    is LaunchResult.OpenedStore ->
+                        "${result.service.name} no está instalada: abrimos su ficha en Play Store."
+                    is LaunchResult.Failed ->
+                        "No pudimos abrir ${result.serviceName}. Instalala desde Play Store."
+                }
+                opening = false
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         AsyncImage(
             model = TmdbImages.backdrop(details.backdropPath),
@@ -138,7 +186,7 @@ private fun DetailContent(details: MediaDetails) {
                 Text(
                     text = details.overview?.takeIf { it.isNotBlank() } ?: "Sin sinopsis en español.",
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 4,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -148,8 +196,24 @@ private fun DetailContent(details: MediaDetails) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val trailerKey = details.trailerKey
+                if (trailerKey != null || showSeasons) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (trailerKey != null) {
+                            OutlinedButton(
+                                onClick = { open(ProviderCatalog.youtube) { ProviderCatalog.trailerUrl(trailerKey) } },
+                            ) { Text("Ver tráiler") }
+                        }
+                        if (showSeasons) {
+                            OutlinedButton(onClick = onOpenSeasons) { Text("Temporadas y episodios") }
+                        }
+                    }
+                }
                 WhereToWatch(
                     providers = details.watchProviders?.results?.get(TmdbRepository.REGION),
+                    notice = notice,
+                    onNotice = { notice = it },
+                    onOpen = { service -> open(service) { resolveTitleUrl(service) } },
                     modifier = Modifier.weight(1f),
                 )
                 Attribution(showJustWatch = true)
@@ -159,10 +223,13 @@ private fun DetailContent(details: MediaDetails) {
 }
 
 @Composable
-private fun WhereToWatch(providers: CountryProviders?, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    var notice by remember { mutableStateOf<String?>(null) }
-
+private fun WhereToWatch(
+    providers: CountryProviders?,
+    notice: String?,
+    onNotice: (String) -> Unit,
+    onOpen: (StreamingService) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = "Dónde verla en Argentina",
@@ -176,16 +243,6 @@ private fun WhereToWatch(providers: CountryProviders?, modifier: Modifier = Modi
             "Alquiler" to providers.rent,
             "Compra" to providers.buy,
         ).filter { it.second.isNotEmpty() }
-
-        val open: (StreamingService) -> Unit = { service ->
-            notice = when (val result = AppLauncher.open(context, service)) {
-                is LaunchResult.Opened -> null
-                is LaunchResult.OpenedStore ->
-                    "${result.service.name} no está instalada: abrimos su ficha en Play Store."
-                is LaunchResult.Failed ->
-                    "No pudimos abrir ${result.serviceName}. Instalala desde Play Store."
-            }
-        }
 
         // Kept above the list so it is on screen whichever row has the focus.
         val hint = if (groups.isEmpty()) {
@@ -201,19 +258,28 @@ private fun WhereToWatch(providers: CountryProviders?, modifier: Modifier = Modi
             overflow = TextOverflow.Ellipsis,
         )
 
+        // Start with the remote on the first platform so one press of OK opens it.
+        val firstButton = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { firstButton.requestFocus() } }
+
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            groups.forEach { (label, entries) ->
+            groups.forEachIndexed { groupIndex, (label, entries) ->
                 ProviderRow(label) {
-                    items(entries, key = { it.providerId }) { entry ->
+                    itemsIndexed(entries, key = { _, it -> it.providerId }) { index, entry ->
                         val service = ProviderCatalog.forProvider(entry.providerId)
-                        ProviderButton(entry.providerName, entry.logoPath, canOpen = service != null) {
+                        ProviderButton(
+                            name = entry.providerName,
+                            logoPath = entry.logoPath,
+                            canOpen = service != null,
+                            modifier = if (groupIndex == 0 && index == 0) Modifier.focusRequester(firstButton) else Modifier,
+                        ) {
                             if (service == null) {
-                                notice = "Todavía no sabemos abrir ${entry.providerName} desde acá: buscala en tu TV."
+                                onNotice("Todavía no sabemos abrir ${entry.providerName} desde acá: buscala en tu TV.")
                             } else {
-                                open(service)
+                                onOpen(service)
                             }
                         }
                     }
@@ -222,7 +288,12 @@ private fun WhereToWatch(providers: CountryProviders?, modifier: Modifier = Modi
             // Shortcuts carry no availability claim: we only know how to open these apps.
             ProviderRow("Otras apps (no sabemos si este título está ahí)") {
                 items(ProviderCatalog.shortcuts, key = { it.name }) { service ->
-                    ProviderButton("Abrir ${service.name}", logoPath = null, canOpen = true) { open(service) }
+                    ProviderButton(
+                        name = "Abrir ${service.name}",
+                        logoPath = null,
+                        canOpen = true,
+                        modifier = if (groups.isEmpty()) Modifier.focusRequester(firstButton) else Modifier,
+                    ) { onOpen(service) }
                 }
             }
         }
@@ -241,7 +312,13 @@ private fun ProviderRow(label: String, content: LazyListScope.() -> Unit) {
 }
 
 @Composable
-private fun ProviderButton(name: String, logoPath: String?, canOpen: Boolean, onClick: () -> Unit) {
+private fun ProviderButton(
+    name: String,
+    logoPath: String?,
+    canOpen: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val content: @Composable () -> Unit = {
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -258,9 +335,9 @@ private fun ProviderButton(name: String, logoPath: String?, canOpen: Boolean, on
         }
     }
     if (canOpen) {
-        Button(onClick = onClick) { content() }
+        Button(onClick = onClick, modifier = modifier) { content() }
     } else {
-        OutlinedButton(onClick = onClick) { content() }
+        OutlinedButton(onClick = onClick, modifier = modifier) { content() }
     }
 }
 

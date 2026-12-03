@@ -2,19 +2,15 @@ package com.cinematik.app.data
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import io.ktor.serialization.kotlinx.json.json
+import java.util.concurrent.ConcurrentHashMap
 
 /** Talks to TMDB directly. Before publishing, point BASE_URL at our own proxy and drop the key. */
-class TmdbRepository(private val apiKey: String) {
+class TmdbRepository(private val apiKey: String, private val http: HttpClient) {
 
-    private val http = HttpClient(OkHttp) {
-        expectSuccess = true
-        install(ContentNegotiation) { json(TmdbJson) }
-    }
+    // Title pages are re-entered constantly with the Back key; skip even the disk cache then.
+    private val detailsCache = ConcurrentHashMap<String, MediaDetails>()
 
     suspend fun trending(): List<MediaSummary> =
         get<PagedResponse>("trending/all/week").results
@@ -32,8 +28,21 @@ class TmdbRepository(private val apiKey: String) {
         get<PagedResponse>("search/multi", "query" to query, "include_adult" to "false").results
             .filter { MediaType.fromPath(it.mediaType) != null }
 
-    suspend fun details(type: MediaType, id: Int): MediaDetails =
-        get("${type.path}/$id", "append_to_response" to "credits,watch/providers")
+    suspend fun details(type: MediaType, id: Int): MediaDetails {
+        val cacheKey = "${type.path}/$id"
+        detailsCache[cacheKey]?.let { return it }
+        val details: MediaDetails = get(
+            cacheKey,
+            "append_to_response" to "credits,watch/providers,videos",
+            // Trailers are rarely tagged es-AR; without this TMDB returns almost none.
+            "include_video_language" to "es,en,null",
+        )
+        detailsCache[cacheKey] = details
+        return details
+    }
+
+    suspend fun season(tvId: Int, seasonNumber: Int): SeasonDetails =
+        get("tv/$tvId/season/$seasonNumber")
 
     private suspend inline fun <reified T> get(path: String, vararg params: Pair<String, String>): T =
         http.get("$BASE_URL$path") {

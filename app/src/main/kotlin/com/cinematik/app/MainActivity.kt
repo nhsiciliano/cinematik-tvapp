@@ -1,10 +1,12 @@
 package com.cinematik.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -17,9 +19,11 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.darkColorScheme
+import com.cinematik.app.data.Http
 import com.cinematik.app.data.MediaSummary
 import com.cinematik.app.data.MediaType
 import com.cinematik.app.data.TmdbRepository
+import com.cinematik.app.data.WikidataRepository
 import com.cinematik.app.ui.CenteredMessage
 import com.cinematik.app.ui.DetailScreen
 import com.cinematik.app.ui.DetailViewModel
@@ -28,10 +32,14 @@ import com.cinematik.app.ui.HomeViewModel
 import com.cinematik.app.ui.Palette
 import com.cinematik.app.ui.SearchScreen
 import com.cinematik.app.ui.SearchViewModel
+import com.cinematik.app.ui.SeasonsScreen
+import com.cinematik.app.ui.SeasonsViewModel
 
 class MainActivity : ComponentActivity() {
 
-    private val repository by lazy { TmdbRepository(BuildConfig.TMDB_API_KEY) }
+    private val http by lazy { Http.client(Http.okHttp(applicationContext)) }
+    private val repository by lazy { TmdbRepository(BuildConfig.TMDB_API_KEY, http) }
+    private val wikidata by lazy { WikidataRepository(http) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +64,7 @@ class MainActivity : ComponentActivity() {
                     if (BuildConfig.TMDB_API_KEY.isBlank()) {
                         CenteredMessage("Falta la clave de TMDB: agregá tmdb.apiKey en local.properties y recompilá.")
                     } else {
-                        AppNavigation(repository)
+                        AppNavigation(repository, wikidata, initialDetailRoute(intent))
                     }
                 }
             }
@@ -64,9 +72,25 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Lets a launcher row, a notification or `adb` open one title directly:
+ * `am start -n com.cinematik.app/.MainActivity --es type movie --ei id 1366`.
+ */
+private fun initialDetailRoute(intent: Intent?): String? {
+    val type = MediaType.fromPath(intent?.getStringExtra(EXTRA_TYPE)) ?: return null
+    val id = intent?.getIntExtra(EXTRA_ID, -1)?.takeIf { it > 0 } ?: return null
+    return "detail/${type.path}/$id"
+}
+
+private const val EXTRA_TYPE = "type"
+private const val EXTRA_ID = "id"
+
 @Composable
-private fun AppNavigation(repository: TmdbRepository) {
+private fun AppNavigation(repository: TmdbRepository, wikidata: WikidataRepository, initialRoute: String?) {
     val navController = rememberNavController()
+    LaunchedEffect(initialRoute) {
+        if (initialRoute != null) navController.navigate(initialRoute)
+    }
     val openDetail: (MediaSummary) -> Unit = { item ->
         navController.navigate("detail/${item.mediaType}/${item.id}")
     }
@@ -94,8 +118,18 @@ private fun AppNavigation(repository: TmdbRepository) {
             if (type == null || id == null) {
                 CenteredMessage("No encontramos ese título.")
             } else {
-                DetailScreen(viewModel = viewModel { DetailViewModel(repository, type, id) })
+                DetailScreen(
+                    viewModel = viewModel { DetailViewModel(repository, wikidata, type, id) },
+                    onOpenSeasons = { navController.navigate("seasons/$id") },
+                )
             }
+        }
+        composable(
+            route = "seasons/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.IntType }),
+        ) { entry ->
+            val id = entry.arguments?.getInt("id") ?: 0
+            SeasonsScreen(viewModel = viewModel { SeasonsViewModel(repository, id) })
         }
     }
 }

@@ -58,13 +58,63 @@ data class MediaDetails(
     @SerialName("created_by") val createdBy: List<Creator> = emptyList(),
     val credits: Credits? = null,
     @SerialName("watch/providers") val watchProviders: WatchProvidersResponse? = null,
+    val videos: Videos? = null,
+    val seasons: List<SeasonSummary> = emptyList(),
 ) {
     val displayTitle: String get() = title ?: name ?: ""
     val displayOriginalTitle: String? get() = originalTitle ?: originalName
     val year: String? get() = (releaseDate ?: firstAirDate)?.take(4)?.takeIf { it.length == 4 }
     val directors: List<String>
         get() = credits?.crew.orEmpty().filter { it.job == "Director" }.map { it.name }
+
+    /** Best YouTube trailer: real trailers before teasers and clips, Spanish before other languages. */
+    val trailerKey: String?
+        get() = videos?.results.orEmpty()
+            .filter { it.site == "YouTube" && it.type in TRAILER_TYPES }
+            .sortedWith(
+                compareBy<Video> { TRAILER_TYPES.indexOf(it.type) }
+                    .thenBy { if (it.language == "es") 0 else 1 }
+                    .thenBy { if (it.official) 0 else 1 },
+            )
+            .firstOrNull()?.key
+
+    private companion object {
+        val TRAILER_TYPES = listOf("Trailer", "Teaser")
+    }
 }
+
+@Serializable
+data class Videos(val results: List<Video> = emptyList())
+
+@Serializable
+data class Video(
+    val key: String,
+    val site: String? = null,
+    val type: String? = null,
+    @SerialName("iso_639_1") val language: String? = null,
+    val official: Boolean = false,
+)
+
+@Serializable
+data class SeasonSummary(
+    @SerialName("season_number") val seasonNumber: Int,
+    val name: String? = null,
+    @SerialName("episode_count") val episodeCount: Int? = null,
+    @SerialName("air_date") val airDate: String? = null,
+)
+
+@Serializable
+data class SeasonDetails(val episodes: List<Episode> = emptyList())
+
+@Serializable
+data class Episode(
+    @SerialName("episode_number") val episodeNumber: Int,
+    val name: String? = null,
+    val overview: String? = null,
+    val runtime: Int? = null,
+    @SerialName("air_date") val airDate: String? = null,
+    @SerialName("still_path") val stillPath: String? = null,
+)
 
 @Serializable
 data class Genre(val id: Int, val name: String)
@@ -117,4 +167,5 @@ object TmdbImages {
     fun backdrop(path: String?): String? = path?.let { "${BASE}w1280$it" }
     fun profile(path: String?): String? = path?.let { "${BASE}w185$it" }
     fun logo(path: String?): String? = path?.let { "${BASE}w92$it" }
+    fun still(path: String?): String? = path?.let { "${BASE}w300$it" }
 }

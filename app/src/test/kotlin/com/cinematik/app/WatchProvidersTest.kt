@@ -68,4 +68,30 @@ class WatchProvidersTest {
         assertEquals(listOf("Flow"), ProviderCatalog.shortcuts.map { it.name })
         assertTrue(ProviderCatalog.shortcuts.all { it.providerIds.isEmpty() && it.packages.isNotEmpty() })
     }
+
+    @Test
+    fun picksASpanishTrailerOverClipsAndOtherLanguages() {
+        val details = TmdbJson.decodeFromString<MediaDetails>(
+            """
+            {"id": 1366, "videos": {"results": [
+              {"key": "teaser-en", "site": "YouTube", "type": "Teaser", "iso_639_1": "en", "official": true},
+              {"key": "trailer-en", "site": "YouTube", "type": "Trailer", "iso_639_1": "en", "official": true},
+              {"key": "trailer-es", "site": "YouTube", "type": "Trailer", "iso_639_1": "es", "official": false},
+              {"key": "clip-es", "site": "YouTube", "type": "Clip", "iso_639_1": "es", "official": true},
+              {"key": "vimeo", "site": "Vimeo", "type": "Trailer", "iso_639_1": "es", "official": true}
+            ]}}
+            """.trimIndent(),
+        )
+        assertEquals("trailer-es", details.trailerKey)
+        assertNull(TmdbJson.decodeFromString<MediaDetails>("""{"id": 2}""").trailerKey)
+    }
+
+    @Test
+    fun readsSeasonsOfASeries() {
+        val details = TmdbJson.decodeFromString<MediaDetails>(
+            """{"id": 100088, "name": "The Last of Us", "seasons": [
+                 {"season_number": 1, "name": "Temporada 1", "episode_count": 9, "air_date": "2023-01-15"}]}""",
+        )
+        assertEquals(listOf(9), details.seasons.map { it.episodeCount })
+    }
 }
