@@ -30,6 +30,7 @@ import com.cinematik.app.ui.DetailViewModel
 import com.cinematik.app.ui.HomeScreen
 import com.cinematik.app.ui.HomeViewModel
 import com.cinematik.app.ui.Palette
+import com.cinematik.app.ui.cinematikTypography
 import com.cinematik.app.ui.SearchScreen
 import com.cinematik.app.ui.SearchViewModel
 import com.cinematik.app.ui.SeasonsScreen
@@ -51,7 +52,10 @@ class MainActivity : ComponentActivity() {
                     onBackground = Palette.TextPrimary,
                     surface = Palette.Background,
                     onSurface = Palette.TextPrimary,
+                    surfaceVariant = Palette.Surface,
+                    onSurfaceVariant = Palette.TextSecondary,
                 ),
+                typography = cinematikTypography(),
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),

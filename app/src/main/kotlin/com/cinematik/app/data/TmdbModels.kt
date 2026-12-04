@@ -32,6 +32,8 @@ data class MediaSummary(
     @SerialName("release_date") val releaseDate: String? = null,
     @SerialName("first_air_date") val firstAirDate: String? = null,
     @SerialName("vote_average") val voteAverage: Double? = null,
+    @SerialName("backdrop_path") val backdropPath: String? = null,
+    val overview: String? = null,
 ) {
     val displayTitle: String get() = title ?: name ?: ""
     val year: String? get() = (releaseDate ?: firstAirDate)?.take(4)?.takeIf { it.length == 4 }
@@ -55,8 +57,11 @@ data class MediaDetails(
     @SerialName("number_of_episodes") val numberOfEpisodes: Int? = null,
     val genres: List<Genre> = emptyList(),
     @SerialName("vote_average") val voteAverage: Double? = null,
+    @SerialName("vote_count") val voteCount: Int? = null,
     @SerialName("created_by") val createdBy: List<Creator> = emptyList(),
     val credits: Credits? = null,
+    /** Series only: every season's cast. Plain `credits` on a series lists only the latest season. */
+    @SerialName("aggregate_credits") val aggregateCredits: AggregateCredits? = null,
     @SerialName("watch/providers") val watchProviders: WatchProvidersResponse? = null,
     val videos: Videos? = null,
     val seasons: List<SeasonSummary> = emptyList(),
@@ -66,6 +71,12 @@ data class MediaDetails(
     val year: String? get() = (releaseDate ?: firstAirDate)?.take(4)?.takeIf { it.length == 4 }
     val directors: List<String>
         get() = credits?.crew.orEmpty().filter { it.job == "Director" }.map { it.name }
+
+    /** Main cast in billing order: the whole run of a series when TMDB sent it, else plain credits. */
+    val cast: List<CastMember>
+        get() = aggregateCredits?.cast.orEmpty()
+            .map { CastMember(it.name, mainCharacter(it.roles), it.profilePath) }
+            .ifEmpty { credits?.cast.orEmpty() }
 
     /** Best YouTube trailer: real trailers before teasers and clips, Spanish before other languages. */
     val trailerKey: String?
@@ -137,6 +148,30 @@ data class CastMember(
 
 @Serializable
 data class CrewMember(val name: String, val job: String? = null)
+
+@Serializable
+data class AggregateCredits(val cast: List<AggregateCastMember> = emptyList())
+
+/** A series' cast member: the character names live in [roles], one per role played. */
+@Serializable
+data class AggregateCastMember(
+    val name: String,
+    @SerialName("profile_path") val profilePath: String? = null,
+    val roles: List<CastRole> = emptyList(),
+)
+
+@Serializable
+data class CastRole(
+    val character: String? = null,
+    @SerialName("episode_count") val episodeCount: Int? = null,
+)
+
+/**
+ * The role an actor is known for in a series. TMDB does not sort `roles`, and the first
+ * one is often a bit part or blank (The Simpsons lists "Crowd (voice)" first for regulars).
+ */
+private fun mainCharacter(roles: List<CastRole>): String? =
+    roles.filter { !it.character.isNullOrBlank() }.maxByOrNull { it.episodeCount ?: 0 }?.character
 
 @Serializable
 data class WatchProvidersResponse(val results: Map<String, CountryProviders> = emptyMap())

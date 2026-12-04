@@ -15,11 +15,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -27,12 +28,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -40,16 +48,15 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.tv.material3.Button
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.cinematik.app.data.MediaSummary
 import com.cinematik.app.data.TmdbRepository
@@ -78,9 +85,11 @@ class SearchViewModel(private val repository: TmdbRepository) : ViewModel() {
             _results.value = Loadable.Ready(emptyList())
             return
         }
+        // Loading from the first keystroke: an empty "ready" list here would read as
+        // "no results" before any search has run.
+        _results.value = Loadable.Loading
         searchJob = viewModelScope.launch {
             delay(DEBOUNCE_MS)
-            _results.value = Loadable.Loading
             _results.value = try {
                 Loadable.Ready(repository.search(trimmed))
             } catch (error: CancellationException) {
@@ -97,20 +106,58 @@ class SearchViewModel(private val repository: TmdbRepository) : ViewModel() {
     }
 }
 
-private const val RESULT_COLUMNS = 7
+private const val RESULT_COLUMNS = 5
+private const val KEYBOARD_SETTLE_MS = 120L
 
 /** Google TV's voice input (the "Katniss" search app). */
 private const val TV_VOICE_INPUT = "com.google.android.katniss"
 
+private val FieldShape = ButtonShape
+
+/**
+ * Design B: the query on a fixed panel at the left, results in a grid at the right.
+ * From the field, down goes to the voice button and right (past the last letter) goes
+ * to the first result.
+ */
 @Composable
 fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val fieldFocus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
+    val voiceFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
+    var fieldFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { fieldFocus.requestFocus() }
+    val focusManager = LocalFocusManager.current
+    // Survives the trip to a title page, so Back returns to the results, not to the field.
+    var lastFocusInResults by rememberSaveable { mutableStateOf(false) }
+
+    // The grid as a whole is the target (it restores its last focused poster). Its first
+    // item cannot be: a lazy grid drops it once scrolled away and the request is then lost.
+    val goToResults: () -> Unit = {
+        val landed = runCatching { firstResultFocus.requestFocus() }.getOrDefault(false)
+        if (!landed) focusManager.moveFocus(FocusDirection.Right)
+    }
+
+    LaunchedEffect(Unit) {
+        val backInResults = lastFocusInResults && runCatching { firstResultFocus.requestFocus() }.getOrDefault(false)
+        if (!backInResults) runCatching { fieldFocus.requestFocus() }
+    }
+
+    // Google TV's keyboard pops back up by itself whenever the field regains the focus,
+    // and then it takes the arrows meant for this screen. Arriving with an arrow closes
+    // it; OK opens it again.
+    val keyboard = LocalSoftwareKeyboardController.current
+    var arrivedByArrow by remember { mutableStateOf(false) }
+    LaunchedEffect(fieldFocused, arrivedByArrow) {
+        if (fieldFocused && arrivedByArrow) {
+            repeat(3) {
+                delay(KEYBOARD_SETTLE_MS)
+                keyboard?.hide()
+            }
+            arrivedByArrow = false
+        }
+    }
 
     // The field keeps its own cursor so "right" can leave it once the cursor is at the end.
     var fieldValue by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
@@ -147,15 +194,16 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(top = 27.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    val found = (results as? Loadable.Ready)?.value.orEmpty()
+
+    Row(
+        modifier = Modifier.fillMaxSize().padding(start = ScreenPadding, top = ScreenPaddingVertical, end = ScreenPadding),
+        horizontalArrangement = Arrangement.spacedBy(40.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(modifier = Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Wordmark()
+            Text("Buscar", style = Type.Display, modifier = Modifier.padding(top = 18.dp))
+            Text("PELÍCULA O SERIE", style = Type.Label, color = Palette.TextTertiary)
             BasicTextField(
                 value = fieldValue,
                 onValueChange = {
@@ -163,81 +211,149 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
                     if (it.text != query) viewModel.onQueryChange(it.text)
                 },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.titleLarge.copy(color = Palette.TextPrimary),
+                textStyle = Type.BodyLarge.copy(fontSize = 18.sp, color = Palette.TextPrimary),
                 cursorBrush = SolidColor(Palette.Accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                // The TV keyboard opens on OK only. Opening it whenever the field gets the focus
+                // (coming back up from the voice button) would swallow the arrows meant for
+                // the results.
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false),
+                // The keyboard's own search key: close it and hand the remote to the results.
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        keyboard?.hide()
+                        if (found.isNotEmpty()) goToResults()
+                    },
+                ),
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
+                    .height(52.dp)
                     .focusRequester(fieldFocus)
-                    // A text field keeps D-pad down for its own cursor, which would trap the
-                    // remote inside it; hand the key to the focus system instead.
+                    // The same field in both states; only the outline colour follows the focus.
+                    .onFocusChanged {
+                        fieldFocused = it.isFocused
+                        if (it.isFocused) lastFocusInResults = false
+                    }
+                    // A text field keeps the arrows for its own cursor, which would trap the
+                    // remote inside it. Both key-down and key-up are taken so the field never
+                    // sees half a key press; the move happens on key-down.
                     .onPreviewKeyEvent { event ->
                         val atEnd = fieldValue.selection.end >= fieldValue.text.length
+                        val down = event.type == KeyEventType.KeyDown
                         when {
-                            event.key == Key.DirectionDown -> {
-                                if (event.type == KeyEventType.KeyDown) {
-                                    // Land on the first result; fall back to plain "down" if there is none.
-                                    val landed = runCatching { firstResultFocus.requestFocus() }.getOrDefault(false)
-                                    if (!landed) focusManager.moveFocus(FocusDirection.Down)
+                            // OK opens the TV keyboard. Done by hand: with the keyboard kept
+                            // closed on focus, the field no longer opens it by itself.
+                            event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                if (event.type == KeyEventType.KeyUp) {
+                                    arrivedByArrow = false
+                                    keyboard?.show()
                                 }
                                 true
                             }
-                            // Past the last character, "right" goes on to the voice button.
+                            event.key == Key.DirectionDown -> {
+                                if (down) runCatching { voiceFocus.requestFocus() }
+                                true
+                            }
+                            // Past the last letter, "right" goes to the results (if any).
                             event.key == Key.DirectionRight && atEnd -> {
-                                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Right)
+                                if (down && found.isNotEmpty()) goToResults()
                                 true
                             }
                             else -> false
                         }
                     }
-                    .background(Palette.Surface, RoundedCornerShape(12.dp))
-                    .border(2.dp, Palette.Accent, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .background(Palette.SurfaceHigh, FieldShape)
+                    .border(if (fieldFocused) 3.dp else 1.dp, if (fieldFocused) Palette.Accent else Palette.Outline, FieldShape)
+                    .padding(horizontal = 18.dp),
                 decorationBox = { field ->
-                    Box {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = "Buscá una película o serie",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Palette.TextSecondary,
-                            )
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                        if (fieldValue.text.isEmpty()) {
+                            Text("Título, por ejemplo “Rocky”", style = Type.BodyLarge.copy(fontSize = 18.sp), color = Palette.TextTertiary)
                         }
                         field()
                     }
                 },
             )
-            Button(onClick = startVoiceSearch) { Text("Buscar por voz") }
-        }
-        voiceNotice?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Palette.Accent,
-                modifier = Modifier.padding(horizontal = ScreenPadding),
+            ActionButton(
+                text = "Buscar por voz",
+                icon = Glyphs.Mic,
+                onClick = startVoiceSearch,
+                modifier = Modifier.fillMaxWidth()
+                    .focusRequester(voiceFocus)
+                    .focusProperties {
+                        up = fieldFocus
+                    }
+                    .onPreviewKeyEvent { event ->
+                        val down = event.type == KeyEventType.KeyDown
+                        when {
+                            event.key == Key.DirectionRight && found.isNotEmpty() -> {
+                                if (down) goToResults()
+                                true
+                            }
+                            else -> {
+                                if (event.key == Key.DirectionUp && down) arrivedByArrow = true
+                                false
+                            }
+                        }
+                    },
             )
+            Text(
+                text = "OK abre el teclado de la tele. ↓ pasa al botón de voz, → a los resultados.",
+                style = Type.Meta,
+                color = Palette.TextTertiary,
+            )
+            voiceNotice?.let { Text(it, style = Type.Meta, color = Palette.Accent) }
         }
 
-        when (val current = results) {
-            Loadable.Loading -> CenteredMessage("Buscando…")
-            is Loadable.Failed -> CenteredMessage(current.message)
-            is Loadable.Ready -> when {
-                current.value.isNotEmpty() -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(RESULT_COLUMNS),
-                    contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    itemsIndexed(current.value, key = { _, it -> "${it.mediaType}-${it.id}" }) { index, item ->
-                        PosterCard(
-                            item = item,
-                            onClick = { onSelect(item) },
-                            modifier = if (index == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
+        Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+            when (val current = results) {
+                Loadable.Loading -> ResultsMessage("Buscando…")
+                is Loadable.Failed -> ResultsMessage(current.message)
+                is Loadable.Ready -> when {
+                    current.value.isNotEmpty() -> {
+                        Text(
+                            text = if (current.value.size == 1) "1 RESULTADO" else "${current.value.size} RESULTADOS",
+                            style = Type.Label,
+                            color = Palette.TextTertiary,
+                            modifier = Modifier.padding(top = 6.dp),
                         )
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(RESULT_COLUMNS),
+                            // Left from the first column lands on the field: same keyboard rule.
+                            modifier = Modifier
+                                .focusRequester(firstResultFocus)
+                                .focusRestorer()
+                                .focusGroup()
+                                .onFocusChanged { if (it.hasFocus) lastFocusInResults = true }
+                                .onPreviewKeyEvent { event ->
+                                    if (event.key == Key.DirectionLeft && event.type == KeyEventType.KeyDown) arrivedByArrow = true
+                                    false
+                                },
+                            // Room for the focused poster's zoom and border at the edges.
+                            contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 12.dp, bottom = ScreenPaddingVertical),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            itemsIndexed(current.value, key = { _, it -> "${it.mediaType}-${it.id}" }) { _, item ->
+                                Column {
+                                    PosterCard(
+                                        item = item,
+                                        onClick = { onSelect(item) },
+                                        width = 88.dp,
+                                    )
+                                    PosterCaption(item)
+                                }
+                            }
+                        }
                     }
+                    query.trim().length >= 2 -> ResultsMessage("No encontramos resultados para “${query.trim()}”.")
+                    else -> ResultsMessage("Escribí al menos dos letras. Los resultados aparecen acá.")
                 }
-                query.trim().length >= 2 -> CenteredMessage("No encontramos resultados para “${query.trim()}”.")
-                else -> CenteredMessage("Escribí al menos dos letras para buscar.")
             }
         }
     }
+}
+
+@Composable
+private fun ResultsMessage(text: String) {
+    Text(text, style = Type.BodyLarge, color = Palette.TextSecondary, modifier = Modifier.padding(top = 6.dp))
 }

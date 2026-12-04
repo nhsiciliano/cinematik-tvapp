@@ -33,7 +33,7 @@ class TmdbRepository(private val apiKey: String, private val http: HttpClient) {
         detailsCache[cacheKey]?.let { return it }
         val details: MediaDetails = get(
             cacheKey,
-            "append_to_response" to "credits,watch/providers,videos",
+            "append_to_response" to appendFor(type),
             // Trailers are rarely tagged es-AR; without this TMDB returns almost none.
             "include_video_language" to "es,en,null",
         )
@@ -53,6 +53,13 @@ class TmdbRepository(private val apiKey: String, private val http: HttpClient) {
 
     companion object {
         const val REGION = "AR"
+
+        /** Extra sections fetched with a title. Series ask for every season's cast, not the latest one's. */
+        fun appendFor(type: MediaType): String = when (type) {
+            MediaType.MOVIE -> "credits,watch/providers,videos"
+            MediaType.TV -> "aggregate_credits,watch/providers,videos"
+        }
+
         private const val LANGUAGE = "es-AR"
         private const val BASE_URL = "https://api.themoviedb.org/3/"
     }
