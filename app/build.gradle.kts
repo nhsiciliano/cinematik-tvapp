@@ -24,6 +24,14 @@ val tmdbProxyUrl: String =
 val tmdbApiKey: String =
     if (tmdbProxyUrl.isNotEmpty()) "" else localProperties.getProperty("tmdb.apiKey") ?: System.getenv("TMDB_API_KEY") ?: ""
 
+// Release signing. keystore.properties (git-ignored) points at the keystore, which lives
+// outside the repository. Without it, `release` cannot be assembled; `fast` still can.
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use(::load)
+}
+val hasReleaseKey = keystoreProperties.getProperty("storeFile")?.let { file(it).exists() } == true
+
 android {
     namespace = "com.cinematik.app"
     compileSdk {
@@ -40,8 +48,21 @@ android {
         buildConfigField("String", "TMDB_PROXY_URL", "\"$tmdbProxyUrl\"")
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // The build that gets distributed: optimized, and signed with the owner's key.
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -64,6 +85,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+// A release that leaves this machine must go through the proxy: built in direct mode it
+// would carry the TMDB key inside the APK. Checked while configuring, so it cannot be
+// skipped by an up-to-date task.
+if (tmdbProxyUrl.isEmpty() && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+    throw GradleException(
+        "Release builds need tmdb.proxyUrl in local.properties (or TMDB_PROXY_URL); " +
+            "without it the TMDB key would be compiled into the APK.",
+    )
 }
 
 dependencies {
