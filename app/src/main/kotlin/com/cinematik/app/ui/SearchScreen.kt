@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.focusGroup
@@ -58,6 +59,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.Text
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import com.cinematik.app.data.GenreCatalog
+import com.cinematik.app.data.GenreChoice
+import com.cinematik.app.data.MediaType
+import com.cinematik.app.providers.ProviderCatalog
 import com.cinematik.app.data.MediaSummary
 import com.cinematik.app.data.TmdbRepository
 import kotlinx.coroutines.CancellationException
@@ -66,6 +75,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+
+data class GenreBrowse(val choice: GenreChoice, val type: MediaType, val titles: Loadable<List<MediaSummary>>)
 
 class SearchViewModel(private val repository: TmdbRepository) : ViewModel() {
 
@@ -76,6 +87,36 @@ class SearchViewModel(private val repository: TmdbRepository) : ViewModel() {
     val results: StateFlow<Loadable<List<MediaSummary>>> = _results
 
     private var searchJob: Job? = null
+
+    /** The genre being browsed while the query is empty, or null when the genre list is showing. */
+    private val _genre = MutableStateFlow<GenreBrowse?>(null)
+    val genre: StateFlow<GenreBrowse?> = _genre
+
+    private var genreJob: Job? = null
+
+    fun openGenre(choice: GenreChoice, type: MediaType = choice.types.first()) {
+        val genreId = choice.idFor(type) ?: return
+        _genre.value = GenreBrowse(choice, type, Loadable.Loading)
+        genreJob?.cancel()
+        genreJob = viewModelScope.launch {
+            val titles = try {
+                Loadable.Ready(repository.byGenre(type, genreId, ProviderCatalog.featured.map { it.second }))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Loadable.Failed(errorMessage(error))
+            }
+            // Only if the user is still on this genre and kind: answers can arrive out of order.
+            _genre.value?.let { now ->
+                if (now.choice == choice && now.type == type) _genre.value = now.copy(titles = titles)
+            }
+        }
+    }
+
+    fun closeGenre() {
+        genreJob?.cancel()
+        _genre.value = null
+    }
 
     fun onQueryChange(text: String) {
         _query.value = text
@@ -195,6 +236,51 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
     }
 
     val found = (results as? Loadable.Ready)?.value.orEmpty()
+    val genre by viewModel.genre.collectAsStateWithLifecycle()
+    // With no query the right side offers genres, so there is always something to go to.
+    val browsingGenres = query.trim().length < 2
+    val hasRightSide = found.isNotEmpty() || browsingGenres
+
+    // The right side: text results, the genre list, or one genre's titles. Whatever is
+    // there is a single focus group, so arriving from the panel restores the last item.
+    val rightSide = Modifier
+        // Only "left" may leave this side. With no grid under the kind buttons (loading,
+        // failed or empty genre), "down" used to find the text field. This needs a focus
+        // group of its own: on the restorer's group below, focusRestorer() installs its
+        // own exit handler and this one was silently replaced (seen on the emulator).
+        .focusProperties {
+            onExit = { if (requestedFocusDirection != FocusDirection.Left) cancelFocusChange() }
+        }
+        .focusGroup()
+        .focusRequester(firstResultFocus)
+        .focusRestorer()
+        .focusGroup()
+        .onFocusChanged { if (it.hasFocus) lastFocusInResults = true }
+        .onPreviewKeyEvent { event ->
+            // Left from the first column lands on the field: same keyboard rule.
+            if (event.key == Key.DirectionLeft && event.type == KeyEventType.KeyDown) arrivedByArrow = true
+            false
+        }
+
+    // Opening or closing a genre removes the button that held the focus, and Compose then
+    // drops it on the text field. The intent is recorded at the press, because by the time
+    // the new content exists the focus has already moved away.
+    var returnFocusToRight by remember { mutableStateOf(false) }
+    LaunchedEffect(genre?.choice) {
+        if (returnFocusToRight) {
+            withFrameNanos { }
+            runCatching { firstResultFocus.requestFocus() }
+            returnFocusToRight = false
+        }
+    }
+    val openGenre: (GenreChoice, MediaType) -> Unit = { choice, type ->
+        returnFocusToRight = true
+        viewModel.openGenre(choice, type)
+    }
+    BackHandler(enabled = genre != null && browsingGenres) {
+        returnFocusToRight = true
+        viewModel.closeGenre()
+    }
 
     Row(
         modifier = Modifier.fillMaxSize().padding(start = ScreenPadding, top = ScreenPaddingVertical, end = ScreenPadding),
@@ -221,7 +307,7 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
                 keyboardActions = KeyboardActions(
                     onSearch = {
                         keyboard?.hide()
-                        if (found.isNotEmpty()) goToResults()
+                        if (hasRightSide) goToResults()
                     },
                 ),
                 modifier = Modifier
@@ -255,7 +341,7 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
                             }
                             // Past the last letter, "right" goes to the results (if any).
                             event.key == Key.DirectionRight && atEnd -> {
-                                if (down && found.isNotEmpty()) goToResults()
+                                if (down && hasRightSide) goToResults()
                                 true
                             }
                             else -> false
@@ -285,7 +371,7 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
                     .onPreviewKeyEvent { event ->
                         val down = event.type == KeyEventType.KeyDown
                         when {
-                            event.key == Key.DirectionRight && found.isNotEmpty() -> {
+                            event.key == Key.DirectionRight && hasRightSide -> {
                                 if (down) goToResults()
                                 true
                             }
@@ -297,7 +383,7 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
                     },
             )
             Text(
-                text = "OK abre el teclado de la tele. ↓ pasa al botón de voz, → a los resultados.",
+                text = "OK abre el teclado de la tele. ↓ pasa al botón de voz, → a los géneros o resultados.",
                 style = Type.Meta,
                 color = Palette.TextTertiary,
             )
@@ -318,16 +404,7 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
                         )
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(RESULT_COLUMNS),
-                            // Left from the first column lands on the field: same keyboard rule.
-                            modifier = Modifier
-                                .focusRequester(firstResultFocus)
-                                .focusRestorer()
-                                .focusGroup()
-                                .onFocusChanged { if (it.hasFocus) lastFocusInResults = true }
-                                .onPreviewKeyEvent { event ->
-                                    if (event.key == Key.DirectionLeft && event.type == KeyEventType.KeyDown) arrivedByArrow = true
-                                    false
-                                },
+                            modifier = rightSide,
                             // Room for the focused poster's zoom and border at the edges.
                             contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 12.dp, bottom = ScreenPaddingVertical),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -346,10 +423,130 @@ fun SearchScreen(viewModel: SearchViewModel, onSelect: (MediaSummary) -> Unit) {
                         }
                     }
                     query.trim().length >= 2 -> ResultsMessage("No encontramos resultados para “${query.trim()}”.")
-                    else -> ResultsMessage("Escribí al menos dos letras. Los resultados aparecen acá.")
+                    else -> GenreBrowser(
+                        browse = genre,
+                        modifier = rightSide,
+                        onOpen = openGenre,
+                        onSelect = onSelect,
+                    )
                 }
             }
         }
+    }
+}
+
+/** Platforms the genre lists are limited to, as a sentence for the header. */
+private val GenreScope = ProviderCatalog.featured.map { it.first.name }.let { names ->
+    names.dropLast(1).joinToString(", ") + " o " + names.last()
+}
+
+// Three, so the longest names ("Ciencia ficción", "Documental") fit on one line.
+private const val GENRE_COLUMNS = 3
+
+/**
+ * What the right side shows while nothing is typed: a grid of genres, or the titles of
+ * the chosen one. A way to find something to watch without typing on a remote.
+ */
+@Composable
+private fun GenreBrowser(
+    browse: GenreBrowse?,
+    modifier: Modifier,
+    onOpen: (GenreChoice, MediaType) -> Unit,
+    onSelect: (MediaSummary) -> Unit,
+) {
+    if (browse == null) {
+        Text("EXPLORAR POR GÉNERO", style = Type.Label, color = Palette.TextTertiary, modifier = Modifier.padding(top = 6.dp))
+        Text(
+            text = "Lo más popular incluido en $GenreScope. O escribí un título.",
+            style = Type.Meta,
+            color = Palette.TextTertiary,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(GENRE_COLUMNS),
+            modifier = modifier,
+            // Room for the focused button's zoom at the edges.
+            contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 14.dp, bottom = ScreenPaddingVertical),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            itemsIndexed(GenreCatalog.all, key = { _, it -> it.name }) { _, choice ->
+                ActionButton(
+                    text = choice.name,
+                    icon = null,
+                    onClick = { onOpen(choice, choice.types.first()) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        return
+    }
+
+    Column(modifier = modifier) {
+        Text(
+            text = "${browse.choice.name.uppercase()} · INCLUIDO EN TUS PLATAFORMAS",
+            style = Type.Label,
+            color = Palette.TextTertiary,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Row(
+            modifier = Modifier.padding(start = 6.dp, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            browse.choice.types.forEach { type ->
+                KindButton(
+                    text = if (type == MediaType.MOVIE) "Películas" else "Series",
+                    selected = type == browse.type,
+                    onClick = { if (type != browse.type) onOpen(browse.choice, type) },
+                )
+            }
+            Text("Atrás vuelve a los géneros.", style = Type.Meta, color = Palette.TextTertiary)
+        }
+        when (val titles = browse.titles) {
+            Loadable.Loading -> ResultsMessage("Buscando…")
+            is Loadable.Failed -> ResultsMessage(titles.message)
+            is Loadable.Ready -> if (titles.value.isEmpty()) {
+                ResultsMessage("No hay títulos de este género incluidos en $GenreScope.")
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(RESULT_COLUMNS),
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 12.dp, bottom = ScreenPaddingVertical),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    itemsIndexed(titles.value, key = { _, it -> "${it.mediaType}-${it.id}" }) { _, item ->
+                        Column {
+                            PosterCard(item = item, onClick = { onSelect(item) }, width = 88.dp)
+                            PosterCaption(item)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Movies / series switch. The same composable in both states, with only the colours
+ * changing: swapping button types on selection would drop the remote's focus.
+ */
+@Composable
+private fun KindButton(text: String, selected: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.height(36.dp),
+        shape = ButtonDefaults.shape(ButtonShape),
+        colors = ButtonDefaults.colors(
+            containerColor = if (selected) Palette.SurfaceHigh else Palette.Surface,
+            contentColor = if (selected) Palette.Accent else Palette.TextSecondary,
+            focusedContainerColor = Palette.Accent,
+            focusedContentColor = Palette.AccentInk,
+        ),
+        scale = ButtonDefaults.scale(focusedScale = 1.05f),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+    ) {
+        Text(text, style = Type.Body.copy(fontWeight = FontWeight.Bold))
     }
 }
 

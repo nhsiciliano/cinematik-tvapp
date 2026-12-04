@@ -20,6 +20,35 @@ class TmdbRepository(private val apiKey: String, private val http: HttpClient) {
         get<PagedResponse>("${type.path}/popular", "region" to REGION).results
             .map { it.copy(mediaType = type.path) }
 
+    /**
+     * Most popular titles of one kind included in a platform's subscription in Argentina.
+     * "Popular" is TMDB's score filtered by that catalogue, not the platform's own ranking.
+     */
+    suspend fun popularOn(providerId: Int, type: MediaType): List<MediaSummary> =
+        get<PagedResponse>(
+            "discover/${type.path}",
+            "watch_region" to REGION,
+            "with_watch_providers" to providerId.toString(),
+            "with_watch_monetization_types" to "flatrate",
+            "sort_by" to "popularity.desc",
+        ).results.map { it.copy(mediaType = type.path) }
+
+    /**
+     * Most popular titles of a genre included in the subscription of any of [providerIds]
+     * in Argentina. The vote floor keeps out obscure entries with a handful of ratings.
+     */
+    suspend fun byGenre(type: MediaType, genreId: Int, providerIds: List<Int>): List<MediaSummary> =
+        get<PagedResponse>(
+            "discover/${type.path}",
+            "with_genres" to genreId.toString(),
+            "watch_region" to REGION,
+            // TMDB reads "|" as "any of".
+            "with_watch_providers" to providerIds.joinToString("|"),
+            "with_watch_monetization_types" to "flatrate",
+            "sort_by" to "popularity.desc",
+            "vote_count.gte" to GENRE_MIN_VOTES.toString(),
+        ).results.map { it.copy(mediaType = type.path) }
+
     suspend fun nowPlaying(): List<MediaSummary> =
         get<PagedResponse>("movie/now_playing", "region" to REGION).results
             .map { it.copy(mediaType = MediaType.MOVIE.path) }
@@ -53,6 +82,7 @@ class TmdbRepository(private val apiKey: String, private val http: HttpClient) {
 
     companion object {
         const val REGION = "AR"
+        private const val GENRE_MIN_VOTES = 50
 
         /** Extra sections fetched with a title. Series ask for every season's cast, not the latest one's. */
         fun appendFor(type: MediaType): String = when (type) {

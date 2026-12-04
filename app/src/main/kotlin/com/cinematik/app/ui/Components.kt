@@ -367,7 +367,8 @@ fun CenteredMessage(text: String, actionLabel: String? = null, onAction: () -> U
 fun Attribution(modifier: Modifier = Modifier, showJustWatch: Boolean = false) {
     val justWatch = if (showJustWatch) "Disponibilidad por plataforma: JustWatch.  ·  " else ""
     Text(
-        text = "${justWatch}Este producto usa la API de TMDB pero no está avalado ni certificado por TMDB.",
+        // TMDB's terms require saying the app is not endorsed by them; the wording is ours.
+        text = "${justWatch}Información obtenida de TMDB. Esta app no está avalada ni certificada por TMDB.",
         style = Type.Small,
         color = Palette.TextTertiary,
         maxLines = 2,

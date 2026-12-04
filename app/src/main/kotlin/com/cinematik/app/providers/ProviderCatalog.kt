@@ -71,6 +71,9 @@ object ProviderCatalog {
         StreamingService("Crunchyroll", setOf(283), listOf("com.crunchyroll.crunchyroid")),
     )
 
+    private val byProviderId: Map<Int, StreamingService> =
+        services.flatMap { service -> service.providerIds.map { it to service } }.toMap()
+
     /**
      * Apps offered as a plain "open" shortcut on every title. TMDB has no availability
      * data for them in Argentina, so the UI must never claim a title is there.
@@ -79,13 +82,17 @@ object ProviderCatalog {
         StreamingService("Flow", emptySet(), listOf("ar.com.flow.androidtv", "ar.com.cablevision.attv.android.myminerva")),
     )
 
+    /**
+     * Platforms that get a "Popular en …" row on the home screen, in that order, each
+     * with the TMDB provider id of its subscription catalogue in Argentina.
+     */
+    val featured: List<Pair<StreamingService, Int>> =
+        listOf(8, 119, 337, 1899, 350, 531).map { id -> checkNotNull(byProviderId[id]) to id }
+
     /** Not a provider in TMDB's Argentina data; used only to play trailers. */
     val youtube = StreamingService("YouTube", emptySet(), listOf("com.google.android.youtube.tv"))
 
     fun trailerUrl(youtubeKey: String): String = "https://www.youtube.com/watch?v=$youtubeKey"
-
-    private val byProviderId: Map<Int, StreamingService> =
-        services.flatMap { service -> service.providerIds.map { it to service } }.toMap()
 
     fun forProvider(providerId: Int): StreamingService? = byProviderId[providerId]
 }

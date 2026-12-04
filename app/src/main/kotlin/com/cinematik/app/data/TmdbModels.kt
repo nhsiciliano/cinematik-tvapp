@@ -34,9 +34,24 @@ data class MediaSummary(
     @SerialName("vote_average") val voteAverage: Double? = null,
     @SerialName("backdrop_path") val backdropPath: String? = null,
     val overview: String? = null,
+    val popularity: Double? = null,
 ) {
     val displayTitle: String get() = title ?: name ?: ""
     val year: String? get() = (releaseDate ?: firstAirDate)?.take(4)?.takeIf { it.length == 4 }
+}
+
+/**
+ * One row out of several ranked lists (a platform's movies and its series), taking one
+ * from each in turn. Sorting the union by TMDB's `popularity` does not work: series score
+ * roughly ten times higher than movies (measured 2026-12-04), so a row came out with
+ * 19 or 20 series out of 20.
+ */
+fun interleave(lists: List<List<MediaSummary>>, limit: Int): List<MediaSummary> {
+    val longest = lists.maxOfOrNull { it.size } ?: 0
+    return (0 until longest)
+        .flatMap { rank -> lists.mapNotNull { it.getOrNull(rank) } }
+        .distinctBy { "${it.mediaType}-${it.id}" }
+        .take(limit)
 }
 
 @Serializable

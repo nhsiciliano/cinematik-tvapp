@@ -53,6 +53,8 @@ import com.cinematik.app.data.MediaSummary
 import com.cinematik.app.data.MediaType
 import com.cinematik.app.data.TmdbImages
 import com.cinematik.app.data.TmdbRepository
+import com.cinematik.app.data.interleave
+import com.cinematik.app.providers.ProviderCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -60,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class HomeRow(val title: String, val items: List<MediaSummary>)
 
@@ -72,6 +75,26 @@ class HomeViewModel(private val repository: TmdbRepository) : ViewModel() {
         load()
     }
 
+    /**
+     * A platform row is an extra: if TMDB fails for one, the home screen still opens and
+     * that row is simply left out (empty rows are dropped below).
+     */
+    private suspend fun popularOn(providerId: Int): List<MediaSummary> = coroutineScope {
+        val lists = MediaType.entries.map { type ->
+            async {
+                try {
+                    // An extra must not hold the whole home screen hostage to a hung request.
+                    withTimeoutOrNull(PLATFORM_ROW_TIMEOUT_MS) { repository.popularOn(providerId, type) }.orEmpty()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }
+        interleave(lists.map { it.await() }, PLATFORM_ROW_SIZE)
+    }
+
     fun load() {
         _state.value = Loadable.Loading
         viewModelScope.launch {
@@ -81,12 +104,15 @@ class HomeViewModel(private val repository: TmdbRepository) : ViewModel() {
                     val nowPlaying = async { repository.nowPlaying() }
                     val movies = async { repository.popular(MediaType.MOVIE) }
                     val series = async { repository.popular(MediaType.TV) }
+                    val platforms = ProviderCatalog.featured.map { (service, providerId) ->
+                        async { HomeRow("Popular en ${service.name}", popularOn(providerId)) }
+                    }
                     listOf(
                         HomeRow("Tendencias de la semana", trending.await()),
                         HomeRow("En cines", nowPlaying.await()),
                         HomeRow("Películas populares", movies.await()),
                         HomeRow("Series populares", series.await()),
-                    )
+                    ) + platforms.map { it.await() }
                 }
                 Loadable.Ready(rows.filter { it.items.isNotEmpty() })
             } catch (error: CancellationException) {
@@ -97,6 +123,10 @@ class HomeViewModel(private val repository: TmdbRepository) : ViewModel() {
         }
     }
 }
+
+/** Titles per platform row: its most popular movies and series, alternated. */
+private const val PLATFORM_ROW_SIZE = 20
+private const val PLATFORM_ROW_TIMEOUT_MS = 4_000L
 
 @Composable
 fun HomeScreen(
