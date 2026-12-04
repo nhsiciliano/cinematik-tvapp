@@ -4,6 +4,12 @@ Guía de cine y series para Android TV y Google TV. Buscás un título, ves su f
 
 Cinematik no reproduce ni aloja video. Toda la reproducción ocurre en las apps oficiales de cada plataforma, con la cuenta que el usuario tenga en ellas.
 
+![Inicio de Cinematik: destacado de Breaking Bad sobre la fila "Popular en Netflix"](docs/capturas/inicio.jpg)
+
+![Ficha de Rocky con su puntuación y las plataformas donde verla en Argentina](docs/capturas/ficha.jpg)
+
+Las capturas muestran imágenes y datos de TMDB, que pertenecen a sus respectivos dueños.
+
 ## Qué hace
 
 - **Inicio** con un destacado que sigue al póster enfocado y filas de tendencias, estrenos en cines, películas y series populares.
