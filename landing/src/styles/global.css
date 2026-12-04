@@ -1,0 +1,766 @@
+/* ==========================================================================
+   Cinematik · landing (propuesta A · Sala)
+   Tokens, base, componentes y movimiento. El movimiento es mejora progresiva:
+   todo lo que anima está dentro de @supports y de
+   @media (prefers-reduced-motion: no-preference), y el estado sin animación
+   es siempre el estado final y visible.
+   ========================================================================== */
+
+/* ---------- Tokens ---------- */
+:root {
+  --bg: #0a1119;
+  --surface-1: #141e2a;
+  --surface-2: #1d2b3b;
+  --line: #26384a;
+  --line-2: #33475c;
+  --bezel: #05090e;
+  --text: #f4f7fa;
+  --text-2: #aebbc8; /* 9,7:1 sobre --bg */
+  --text-3: #8696a7; /* 6,3:1 sobre --bg, 5,5:1 sobre --surface-1 */
+  --accent: #01b4e4; /* 7,8:1 sobre --bg; texto --bg sobre él, 7,7:1 */
+  --accent-hover: #7fdbf5;
+  --green: #90cea1;
+  --gold-1: #e0ae0c;
+  --gold-2: #c08f08;
+  --gold-3: #8a6504;
+
+  --font-body: var(--font-manrope), system-ui, sans-serif;
+  --font-code: var(--font-mono), ui-monospace, monospace;
+
+  --radius-btn: 8px;
+  --radius-card: 14px;
+  --radius-tv: clamp(12px, 1.6vw, 20px);
+
+  --space-section: clamp(72px, 10vw, 120px);
+  --gutter: clamp(20px, 4vw, 32px);
+
+  /* Resorte para microinteracciones. Si linear() no existe, una curva suave. */
+  --spring: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  color-scheme: dark;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(
+      0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017,
+      1.077 20.4%, 1.121, 1.149 24.3%, 1.159, 1.163 27%, 1.154, 1.129 32.8%,
+      1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%,
+      0.997 69.8%, 1.003 76.9%, 1
+    );
+  }
+}
+
+/* Propiedades registradas: permiten interpolar ángulos, números y porcentajes. */
+@property --ang {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --halo {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0.45;
+}
+@property --score {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 78;
+}
+@property --fill {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@property --cut {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 66.667%;
+}
+
+/* ---------- Base ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 88px;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+img,
+picture {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 800;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--accent-hover);
+}
+code,
+pre {
+  font-family: var(--font-code);
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.skip-link {
+  position: absolute;
+  left: 16px;
+  top: -64px;
+  z-index: 20;
+  padding: 10px 16px;
+  border-radius: var(--radius-btn);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 800;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: 12px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.wrap {
+  width: 100%;
+  max-width: 1264px;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* ---------- Tipografía de sección ---------- */
+.eyebrow {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.875rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.eyebrow--green {
+  color: var(--green);
+}
+.h1 {
+  font-size: clamp(2.25rem, 5.2vw, 4rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+.h2 {
+  font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+}
+.h3 {
+  font-size: 1.25rem;
+}
+.lede {
+  color: var(--text-2);
+  font-size: clamp(1rem, 1.6vw, 1.1875rem);
+}
+.muted {
+  color: var(--text-2);
+}
+.fine {
+  color: var(--text-3);
+  font-size: 0.875rem;
+}
+.mono {
+  font-family: var(--font-code);
+}
+
+/* ---------- Encabezado ---------- */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: rgb(10 17 25 / 0.88);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--surface-2);
+}
+.header-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 72px;
+}
+.wordmark {
+  view-transition-name: brand;
+  display: inline-flex;
+  padding: 6px 16px;
+  border-radius: var(--radius-btn);
+  background: linear-gradient(135deg, var(--gold-1), var(--gold-2) 55%, var(--gold-3));
+  color: var(--bg);
+  font-weight: 800;
+  font-size: 1.5rem; /* 24 px, negrita: texto grande para el contraste con #8A6504 */
+  line-height: 1.3;
+  letter-spacing: 0.16em;
+  text-decoration: none;
+}
+.wordmark:hover {
+  color: var(--bg);
+}
+.site-nav {
+  gap: 4px;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.site-nav a {
+  position: relative;
+  padding: 10px 12px;
+  color: var(--text-2);
+  text-decoration: none;
+  border-radius: 6px;
+}
+.site-nav a:hover,
+.site-nav a[aria-current="page"] {
+  color: var(--text);
+}
+.site-nav a::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+.site-nav a[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+.menu-btn {
+  display: none;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: var(--surface-1);
+  color: var(--text);
+  place-items: center;
+  cursor: pointer;
+}
+
+@media (min-width: 900px) {
+  .site-nav[popover] {
+    display: flex;
+    position: static;
+    inset: auto;
+    width: auto;
+    height: auto;
+    margin: 0 0 0 auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    overflow: visible;
+  }
+}
+@media (max-width: 899.98px) {
+  .menu-btn {
+    display: grid;
+  }
+  .site-nav:popover-open {
+    position: fixed;
+    inset: 76px var(--gutter) auto auto;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 220px;
+    padding: 8px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+    color: var(--text);
+    box-shadow: 0 20px 50px rgb(0 0 0 / 0.5);
+  }
+  .site-nav:popover-open a {
+    padding: 12px 14px;
+  }
+  .site-nav::backdrop {
+    background: rgb(5 9 14 / 0.5);
+  }
+}
+@media (max-width: 559.98px) {
+  .site-header .header-apk {
+    display: none;
+  }
+}
+
+/* ---------- Botones ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 12px 24px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 800;
+  font-size: 1.0625rem;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn svg {
+  flex: none;
+}
+.btn--primary,
+.btn--primary:hover {
+  background: var(--accent);
+  color: var(--bg);
+}
+.btn--ghost {
+  border-color: var(--line-2);
+  color: var(--text);
+  font-weight: 700;
+}
+.btn--ghost:hover {
+  color: var(--text);
+  background: var(--surface-1);
+}
+.btn--quiet {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+}
+.btn--quiet:hover {
+  color: var(--text);
+  background: #243548;
+}
+.btn--small {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 0.9375rem;
+}
+/* Borde cónico del botón de descarga: el ángulo es una propiedad registrada. */
+.btn--apk {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--accent), var(--accent)) padding-box,
+    conic-gradient(from var(--ang), var(--accent), var(--green), var(--gold-1), var(--accent)) border-box;
+  color: var(--bg);
+}
+.btn--apk:hover {
+  color: var(--bg);
+}
+.header-apk {
+  view-transition-name: apk-cta;
+}
+
+/* ---------- Marco de televisor ---------- */
+.tv {
+  margin: 0;
+}
+.tv__screen {
+  padding: clamp(6px, 1.1vw, 14px);
+  border-radius: var(--radius-tv);
+  background: var(--bezel);
+  border: 1px solid var(--line);
+  box-shadow: 0 40px 80px rgb(0 0 0 / 0.45);
+}
+.tv__screen img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: clamp(4px, 0.6vw, 8px);
+}
+.tv__stand {
+  width: 22%;
+  height: clamp(6px, 0.8vw, 10px);
+  margin: 0 auto;
+  border-radius: 0 0 8px 8px;
+  background: var(--surface-1);
+}
+.tv figcaption {
+  margin-top: 12px;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}
+
+/* ---------- Tarjetas y superficies ---------- */
+.card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+  overflow: hidden;
+}
+.card__media {
+  padding: 10px 10px 0;
+}
+.card__media img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+}
+.card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 22px 24px;
+}
+.card__body p {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+a.card {
+  color: inherit;
+  text-decoration: none;
+}
+.panel {
+  border-radius: var(--radius-tv);
+  background: var(--surface-1);
+  border: 1px solid var(--surface-2);
+}
+.grid-auto {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 320px)), 1fr));
+  gap: 24px;
+}
+.section {
+  padding-block: var(--space-section) 0;
+}
+.section--last {
+  padding-bottom: var(--space-section);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap, 20px);
+}
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.arrow-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--text-2);
+}
+.arrow-list li {
+  position: relative;
+  padding-left: 28px;
+}
+.arrow-list li::before {
+  content: "→";
+  position: absolute;
+  left: 0;
+  color: var(--green);
+  font-weight: 800;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-code);
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+.chips li {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+}
+.code {
+  margin: 0;
+  padding: 20px 24px;
+  border-radius: var(--radius-card);
+  background: var(--bezel);
+  border: 1px solid var(--surface-2);
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.8;
+  overflow-x: auto;
+}
+.code .comment {
+  color: var(--text-3);
+}
+
+/* Anillo de puntuación: el porcentaje es una propiedad registrada. */
+.ring {
+  --score: 78;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: conic-gradient(var(--green) calc(var(--score) * 1%), var(--line) 0);
+  display: grid;
+  place-items: center;
+}
+.ring span {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--surface-1);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+}
+
+/* ---------- Pie ---------- */
+.site-footer {
+  border-top: 1px solid var(--surface-2);
+  padding-block: 48px 56px;
+  color: var(--text-3);
+  font-size: 0.875rem;
+}
+.footer-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 32px;
+}
+.footer-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.footer-grid strong {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Movimiento
+   ========================================================================== */
+
+/* 4 · Resortes con linear() en botones, tarjetas, enlaces y foco. */
+@media (prefers-reduced-motion: no-preference) {
+  .btn,
+  .card,
+  .text-link {
+    transition:
+      transform 0.6s var(--spring),
+      box-shadow 0.3s var(--ease-out),
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+  .site-nav a::after {
+    transition: transform 0.6s var(--spring);
+  }
+  :focus-visible {
+    transition: outline-offset 0.6s var(--spring);
+  }
+  a,
+  button {
+    outline-offset: 0;
+  }
+  a:focus-visible,
+  button:focus-visible {
+    outline-offset: 4px;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn:hover {
+    transform: translateY(-3px);
+  }
+  .btn--apk:hover {
+    box-shadow: 0 10px 28px rgb(1 180 228 / 0.3);
+  }
+  a.card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 18px 40px rgb(0 0 0 / 0.35);
+  }
+  .site-nav a:hover::after {
+    transform: scaleX(1);
+  }
+  .text-link:hover {
+    transform: translateX(4px);
+  }
+}
+.text-link {
+  display: inline-block;
+  font-weight: 700;
+}
+
+/* 3 · @property: halo que respira y borde que gira. */
+@media (prefers-reduced-motion: no-preference) {
+  .halo {
+    animation: breathe 8s ease-in-out infinite alternate;
+  }
+  .btn--apk {
+    animation: spin 6s linear infinite;
+  }
+}
+@keyframes breathe {
+  from {
+    --halo: 0.35;
+  }
+  to {
+    --halo: 0.65;
+  }
+}
+@keyframes spin {
+  to {
+    --ang: 360deg;
+  }
+}
+
+/* Barra de lectura: oculta salvo que el navegador pueda animarla con el scroll. */
+/* Nombre de View Transition del televisor compartido entre páginas. */
+.tv__screen--vt {
+  view-transition-name: var(--vt);
+}
+
+.progress {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: 0 50%;
+}
+
+/* Se escriben las propiedades sueltas (sin el atajo `animation`) a
+   propósito: el minificador de CSS une `animation` con `animation-timeline`
+   en un solo atajo que Chrome descarta, y la animación no corre. */
+/* 1 · Animaciones guiadas por scroll. Sin soporte o con movimiento reducido,
+   no se aplica nada y cada elemento queda en su estado final. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation-name: reveal;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+    .tv--tilt .tv__screen {
+      animation-name: tilt;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 42%;
+      transform-origin: 50% 100%;
+    }
+    /* El nombre de View Transition del televisor solo existe mientras está
+       en pantalla: si el elemento compartido quedó fuera de la vista, la
+       página cambia con un fundido y no llega volando desde abajo. */
+    .tv__screen--vt {
+      animation-name: vt-en-vista;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: view();
+    }
+    .tv--tilt .tv__screen--vt {
+      animation-name: tilt, vt-en-vista;
+      animation-range: entry 0% cover 42%, normal;
+    }
+    .ring {
+      animation-name: score;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: view();
+      animation-range: entry 10% cover 45%;
+    }
+    .progress {
+      display: block;
+      animation-name: progress;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: scroll(root);
+    }
+  }
+}
+/* Antes de entrar y después de salir de la pantalla, sin nombre. Mientras la
+   línea de tiempo no está resuelta (primer cuadro de la página nueva) la
+   animación no tiene efecto y queda el nombre de la regla base. */
+@keyframes vt-en-vista {
+  0%,
+  100% {
+    view-transition-name: none;
+  }
+  0.01%,
+  99.99% {
+    view-transition-name: var(--vt);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+  }
+}
+@keyframes tilt {
+  from {
+    transform: perspective(1400px) rotateX(14deg) scale(0.92);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes score {
+  from {
+    --score: 0;
+  }
+}
+@keyframes progress {
+  from {
+    scale: 0 1;
+  }
+}
+
+/* 2 · View Transitions nativas entre documentos. Con movimiento reducido no
+   se activan y la navegación es la de siempre. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+::view-transition-group(*) {
+  animation-duration: 420ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+::view-transition-group(brand),
+::view-transition-group(apk-cta) {
+  animation-duration: 300ms;
+}

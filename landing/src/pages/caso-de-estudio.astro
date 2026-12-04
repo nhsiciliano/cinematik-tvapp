@@ -1,0 +1,575 @@
+---
+import Base from "../layouts/Base.astro";
+import TvFrame from "../components/TvFrame.astro";
+import { AUTHOR, AUTHOR_URL, REPO_URL } from "../config";
+import reparto from "../assets/capturas/reparto.png";
+import temporadas from "../assets/capturas/temporadas.png";
+
+const toc = [
+  ["s01", "El problema"],
+  ["s02", "Enlaces con Wikidata"],
+  ["s03", "Qué abre cada plataforma"],
+  ["s04", "Flechas, OK y Atrás"],
+  ["s05", "Medir en la tele"],
+  ["s06", "La clave fuera del APK"],
+  ["s07", "Pruebas y revisión"],
+  ["s08", "Lo que todavía no hace"],
+];
+---
+<Base
+  title="Caso de estudio"
+  description="Cómo está hecha Cinematik: enlaces directos con Wikidata y una espera acotada de seis segundos, navegación con el control remoto en Compose for TV, mediciones en un televisor real, un proxy propio para TMDB, pruebas y límites."
+  page="caso"
+  progress
+>
+  <section class="wrap case-hero" aria-labelledby="titulo">
+    <div class="stack" style="--gap: 18px; max-width: 880px">
+      <p class="eyebrow eyebrow--green mono">Caso de estudio</p>
+      <h1 id="titulo" class="h1">Abrir el título, no la plataforma.</h1>
+      <p class="lede">
+        Cinematik es una app para Android TV y Google TV escrita en Kotlin con Jetpack Compose for TV. Este es el problema
+        que resuelve, las decisiones que tomé y lo que todavía no hace.
+      </p>
+      <p class="fine">Por <a href={AUTHOR_URL}>{AUTHOR}</a> · código en <a href={REPO_URL}>GitHub</a>, bajo licencia MIT</p>
+      <ul class="chips" aria-label="Tecnologías">
+        <li>Kotlin</li>
+        <li>androidx.tv.material3</li>
+        <li>Ktor + OkHttp</li>
+        <li>kotlinx.serialization</li>
+        <li>Coil</li>
+        <li>Cloudflare Workers</li>
+      </ul>
+    </div>
+    <TvFrame
+      src={reparto}
+      alt="Ficha de The Last of Us en la pestaña Reparto, con fotos del elenco"
+      sizes="(min-width: 1264px) 1200px, calc(100vw - 40px)"
+      vt="case-shot"
+      eager
+      class="case-hero__tv"
+    />
+  </section>
+
+  <div class="wrap case-body">
+    <nav class="toc" aria-label="En esta página">
+      <p class="toc__title mono">En esta página</p>
+      <ol>
+        {toc.map(([id, label]) => (
+          <li><a href={`#${id}`} class={`toc-${id}`}><span class="mono">{id.slice(1)}</span>{label}</a></li>
+        ))}
+      </ol>
+    </nav>
+
+    <article class="article">
+      <section id="s01" class="case-section">
+        <div class="case-section__main">
+          <p class="num mono">01</p>
+          <h2 class="h2">El problema</h2>
+          <p>
+            Las guías de cine te dicen en qué plataforma está una película. Después tenés que salir, abrir esa app con el
+            control remoto y volver a buscarla escribiendo letra por letra. En una tele, escribir con el control es lento.
+          </p>
+          <p>
+            TMDB informa en qué plataformas está un título en Argentina, con datos de JustWatch, pero no su identificador
+            dentro de cada una. Sin ese identificador no hay enlace que abra la app en el título: solo en su pantalla de
+            inicio.
+          </p>
+        </div>
+      </section>
+
+      <section id="s02" class="case-section">
+        <div class="case-section__main">
+          <p class="num mono">02</p>
+          <h2 class="h2">Enlaces directos con Wikidata</h2>
+          <p>
+            Cinematik consulta Wikidata con el id de TMDB. Wikidata guarda, para muchos títulos, sus identificadores en
+            cada plataforma; con ellos la app arma el enlace que abre la app en el título.
+          </p>
+          <p>
+            El servicio de consultas de Wikidata respondió entre 0,9 y 9 segundos desde un televisor. Esperar 9 segundos
+            frente a la tele es demasiado, así que la espera se corta a los 6: si no llegó, la plataforma se abre en su
+            inicio. Si la app no está instalada, se abre su ficha en Play Store. La app nunca abre un navegador.
+          </p>
+        </div>
+        <aside class="note mono" aria-label="Archivos">
+          <span class="note__label">Archivos</span>
+          <span>data/WikidataRepository.kt</span>
+          <span>data/StreamingIdLookup.kt</span>
+          <span>providers/ProviderCatalog.kt</span>
+          <span>providers/AppLauncher.kt</span>
+        </aside>
+        <figure class="chart">
+          <figcaption class="chart__head">
+            <strong>Cuánto espera la app a Wikidata</strong>
+            <span class="mono fine">Tiempos medidos desde un televisor</span>
+          </figcaption>
+          <div class="chart__plot" role="img" aria-label="Escala de 0 a 9 segundos. Las respuestas de Wikidata llegaron entre 0,9 y 9 segundos. La app corta la espera a los 6 segundos y abre el inicio de la plataforma.">
+            <div class="chart__axis"></div>
+            <div class="chart__band"></div>
+            <div class="chart__cut"></div>
+            <span class="chart__label chart__label--band mono">respuestas: de 0,9 a 9 s</span>
+            <span class="chart__label chart__label--cut mono">6 s: se abre el inicio de la plataforma</span>
+          </div>
+          <div class="chart__ticks mono" aria-hidden="true"><span>0 s</span><span>3 s</span><span>6 s</span><span>9 s</span></div>
+        </figure>
+      </section>
+
+      <section id="s03" class="case-section">
+        <div class="case-section__main">
+          <p class="num mono">03</p>
+          <h2 class="h2">Qué abre cada plataforma</h2>
+          <p>Probado en un Philips Google TV con Android 14.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th scope="col">Plataforma</th><th scope="col">Abre el título directamente</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Netflix, Prime Video, Disney+, HBO Max, Apple TV</td><td class="yes">Sí, comprobado en el televisor</td></tr>
+                <tr><td>Paramount+, Mercado Play</td><td>No: abre la app en su inicio</td></tr>
+                <tr><td>Pluto TV, ViX, Plex, MUBI, Claro video, Filmzie, Crunchyroll</td><td>No, y el paquete de la app de TV no está confirmado</td></tr>
+                <tr><td>Flow</td><td>Acceso "Abrir Flow" en cada ficha, sin datos de disponibilidad</td></tr>
+                <tr><td>Otras que informa TMDB</td><td>Se muestran como solo informativas</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <aside class="note mono">
+          <span class="note__label">Para sumar una</span>
+          <span>Agregarla en ProviderCatalog.kt y declarar su paquete en &lt;queries&gt; del manifiesto. Sin esa declaración, Android no deja saber si la app está instalada.</span>
+        </aside>
+      </section>
+
+      <section id="s04" class="case-section">
+        <div class="case-section__main">
+          <p class="num mono">04</p>
+          <h2 class="h2">Flechas, OK y Atrás</h2>
+          <p>
+            En la tele no hay mouse ni pantalla táctil. Con los componentes de Compose for TV, cada pantalla decide a dónde
+            va el foco: la fila enfocada del inicio se fija arriba para que el destacado no la tape, el teclado de la tele
+            no se queda con las flechas en la búsqueda y, al volver de Temporadas, el foco regresa al botón desde el que
+            saliste.
+          </p>
+          <TvFrame
+            src={temporadas}
+            alt="Temporadas y episodios de The Last of Us con el primer episodio enfocado"
+            sizes="(min-width: 1264px) 640px, (min-width: 900px) 60vw, calc(100vw - 40px)"
+          />
+        </div>
+        <aside class="note mono">
+          <span class="note__label">Sin pruebas automáticas</span>
+          <span>La navegación con el control remoto se verifica a mano en un emulador y en el televisor.</span>
+        </aside>
+      </section>
+
+      <section id="s05" class="case-section">
+        <div class="case-section__main">
+          <p class="num mono">05</p>
+          <h2 class="h2">Medir en el aparato real</h2>
+          <p>Tiempo hasta la primera pantalla en el televisor de prueba, según la variante de compilación.</p>
+          <dl class="bars">
+            <div class="bar"><dt class="mono">fast</dt><dd><span class="bar__track"><span class="bar__fill bar__fill--fast"></span></span><strong>0,9 s</strong></dd></div>
+            <div class="bar"><dt class="mono">debug</dt><dd><span class="bar__track"><span class="bar__fill bar__fill--debug"></span></span><strong>6,8 s</strong></dd></div>
+          </dl>
+          <p class="muted">La variante fast es código optimizado, firmado con la clave de depuración; es la recomendada para uso real.</p>
+        </div>
+        <aside class="note mono">
+          <span class="note__label">Compilar</span>
+          <span>./gradlew :app:assembleFast</span>
+        </aside>
+      </section>
+
+      <section id="s06" class="case-section">
+        <div class="case-section__main">
+          <p class="num mono">06</p>
+          <h2 class="h2">La clave fuera del instalable</h2>
+          <p>
+            Para distribuir la app, los pedidos a TMDB pasan por un Worker propio en Cloudflare. La clave de TMDB vive en
+            el servidor y el instalable público no la contiene.
+          </p>
+          <p>
+            El proxy deja pasar en modo lectura solo los diez endpoints que usa la app, descarta cualquier clave que mande
+            quien llama, guarda las respuestas en la caché del borde entre 10 minutos y 6 horas según el endpoint, y limita
+            cada dirección IP a 240 pedidos por minuto. Abrir el inicio de la app cuesta 16.
+          </p>
+          <p class="muted">
+            Lo que no resuelve: es público, así que la lista blanca, la caché y el límite acotan el abuso pero no lo
+            impiden. Wikidata se sigue consultando directo desde la app.
+          </p>
+        </div>
+        <aside class="note mono">
+          <span class="note__label">Archivos</span>
+          <span>proxy/src/tmdb.ts</span>
+          <span>proxy/src/worker.ts</span>
+          <span>proxy/wrangler.jsonc</span>
+        </aside>
+      </section>
+
+      <section id="s07" class="case-section">
+        <div class="case-section__main">
+          <p class="num mono">07</p>
+          <h2 class="h2">Pruebas y revisión</h2>
+          <p>
+            Las pruebas unitarias cubren el parseo de las respuestas de TMDB y Wikidata, el armado de enlaces por
+            plataforma, el catálogo de géneros, la composición de las filas del inicio y las carreras entre pedidos. El
+            proxy tiene sus propias pruebas de la lista blanca. Además, el código pasó por una revisión adversarial.
+          </p>
+          <pre class="code">./gradlew :app:testDebugUnitTest :app:lintDebug</pre>
+        </div>
+      </section>
+
+      <section id="s08" class="case-section">
+        <div class="case-section__main">
+          <p class="num mono">08</p>
+          <h2 class="h2">Lo que todavía no hace</h2>
+          <ul class="limits">
+            <li>La disponibilidad es solo para Argentina.</li>
+            <li>Wikidata no tiene identificadores para todos los títulos.</li>
+            <li>"Popular" es el puntaje de TMDB, no el ranking de cada plataforma, que ninguna publica.</li>
+            <li>Las plataformas de las filas y de los géneros son seis fijas: la app no sabe a cuáles estás suscripto.</li>
+            <li>El foco inicial de la ficha cae en la primera plataforma que lista TMDB, que puede ser una solo informativa.</li>
+            <li>Las sinopsis de más de unos 1000 caracteres se cortan.</li>
+          </ul>
+          <div class="cta-row">
+            <a class="btn btn--primary" href={REPO_URL}>Ver el repositorio</a>
+            <a class="btn btn--ghost" href="/descargar/">Probar la app</a>
+          </div>
+        </div>
+      </section>
+    </article>
+  </div>
+</Base>
+
+<style>
+  .case-hero {
+    padding-top: clamp(40px, 7vw, 64px);
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+  .case-body {
+    padding-block: clamp(64px, 9vw, 96px) var(--space-section);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 64px;
+    timeline-scope: --s01, --s02, --s03, --s04, --s05, --s06, --s07, --s08;
+  }
+  .toc {
+    flex: 1 1 200px;
+    align-self: flex-start;
+    position: sticky;
+    top: 104px;
+  }
+  .toc__title {
+    margin-bottom: 12px;
+    color: var(--text-3);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .toc ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .toc a {
+    display: flex;
+    gap: 10px;
+    padding: 6px 12px;
+    color: var(--text-2);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: inset 2px 0 0 var(--surface-2);
+  }
+  .toc a:hover {
+    color: var(--text);
+  }
+  .toc a .mono {
+    color: var(--text-3);
+    font-size: 0.75rem;
+    line-height: 1.9;
+  }
+  @media (max-width: 899.98px) {
+    .toc {
+      position: static;
+      flex-basis: 100%;
+    }
+  }
+  .article {
+    flex: 999 1 640px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 72px;
+  }
+  .case-section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 240px);
+    column-gap: 40px;
+    row-gap: 28px;
+    align-items: start;
+  }
+  .case-section > :not(.note) {
+    grid-column: 1;
+  }
+  .case-section > .chart {
+    grid-column: 1 / -1;
+  }
+  @media (max-width: 1099.98px) {
+    .case-section {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .case-section__main {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .case-section__main > p:not(.num) {
+    color: var(--text-2);
+    font-size: 1.0625rem;
+  }
+  .num {
+    color: var(--gold-1);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .note {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-left: 18px;
+    border-left: 2px solid var(--line-2);
+    color: var(--text-2);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .note__label {
+    color: var(--text-3);
+  }
+  @media (max-width: 1099.98px) {
+    .note {
+      grid-row: auto;
+    }
+  }
+  .chart {
+    margin: 0;
+    padding: clamp(20px, 3vw, 32px);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+    border: 1px solid var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .chart__head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+  .chart__plot {
+    --fill: 1;
+    --cut: 66.667%;
+    position: relative;
+    height: 104px;
+  }
+  .chart__axis {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 46px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--line);
+  }
+  .chart__band {
+    position: absolute;
+    left: 10%;
+    width: calc(90% * var(--fill));
+    top: 32px;
+    height: 34px;
+    border-radius: 6px;
+    background: rgb(1 180 228 / 0.18);
+    border: 1px solid var(--accent);
+  }
+  .chart__cut {
+    position: absolute;
+    left: var(--cut);
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: var(--gold-1);
+  }
+  .chart__label {
+    position: absolute;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+  .chart__label--band {
+    left: 10%;
+    top: 4px;
+    color: var(--accent);
+  }
+  .chart__label--cut {
+    right: calc(100% - 66.667% + 12px);
+    bottom: 0;
+    color: var(--gold-1);
+  }
+  .chart__ticks {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-3);
+    font-size: 0.75rem;
+  }
+  @media (max-width: 599.98px) {
+    .chart__plot {
+      height: 132px;
+    }
+    .chart__label {
+      white-space: normal;
+      max-width: 60%;
+    }
+    .chart__label--band {
+      left: 0;
+    }
+  }
+  .table-wrap {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+  }
+  th {
+    text-align: left;
+    padding: 10px 12px 10px 0;
+    border-bottom: 2px solid var(--line-2);
+  }
+  td {
+    padding: 12px 12px 12px 0;
+    border-bottom: 1px solid var(--surface-2);
+    color: var(--text-2);
+    vertical-align: top;
+  }
+  td.yes {
+    color: var(--green);
+    font-weight: 700;
+  }
+  .bars {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .bar {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+  }
+  .bar dd {
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 56px;
+    align-items: center;
+    gap: 14px;
+  }
+  .bar__track {
+    display: block;
+    height: 14px;
+    border-radius: 7px;
+    background: var(--surface-2);
+  }
+  .bar__fill {
+    display: block;
+    height: 100%;
+    border-radius: 7px;
+  }
+  .bar__fill--fast {
+    width: 13.2%; /* 0,9 / 6,8 */
+    background: var(--green);
+  }
+  .bar__fill--debug {
+    width: 100%;
+    background: var(--text-3);
+  }
+  .limits {
+    margin: 0 0 12px;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    color: var(--text-2);
+  }
+</style>
+
+<style is:global>
+  /* Animaciones guiadas por scroll propias de esta página. */
+  @supports (animation-timeline: view()) and (timeline-scope: --x) {
+    @media (prefers-reduced-motion: no-preference) {
+      /* Cada sección publica su línea de tiempo en una franja fina a media
+         altura de la pantalla; el índice resalta la que la está cruzando. */
+      #s01 { view-timeline-name: --s01; }
+      #s02 { view-timeline-name: --s02; }
+      #s03 { view-timeline-name: --s03; }
+      #s04 { view-timeline-name: --s04; }
+      #s05 { view-timeline-name: --s05; }
+      #s06 { view-timeline-name: --s06; }
+      #s07 { view-timeline-name: --s07; }
+      #s08 { view-timeline-name: --s08; }
+      .case-section { view-timeline-inset: 40% 59%; }
+      .toc a { animation-name: toc-on; animation-timing-function: linear; animation-range: cover 0% cover 100%; }
+      .toc .toc-s01 { animation-timeline: --s01; }
+      .toc .toc-s02 { animation-timeline: --s02; }
+      .toc .toc-s03 { animation-timeline: --s03; }
+      .toc .toc-s04 { animation-timeline: --s04; }
+      .toc .toc-s05 { animation-timeline: --s05; }
+      .toc .toc-s06 { animation-timeline: --s06; }
+      .toc .toc-s07 { animation-timeline: --s07; }
+      .toc .toc-s08 { animation-timeline: --s08; }
+    }
+  }
+  @keyframes toc-on {
+    from, to {
+      color: var(--text);
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      /* @property --fill y --cut: la banda se llena y el corte viaja a 6 s. */
+      .chart__plot {
+        animation-name: wikidata;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
+        animation-timeline: view();
+        animation-range: entry 40% cover 50%;
+      }
+      .case-section__main,
+      .note,
+      .chart {
+        animation-name: reveal;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 40%;
+      }
+    }
+  }
+  @keyframes wikidata {
+    from {
+      --fill: 0;
+      --cut: 0%;
+    }
+  }
+</style>

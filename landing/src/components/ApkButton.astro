@@ -1,0 +1,13 @@
+---
+import { APK_URL } from "../config";
+
+interface Props {
+  label?: string;
+  class?: string;
+}
+const { label = "Descargar APK", class: extra } = Astro.props;
+---
+<a class:list={["btn btn--apk", extra]} href={APK_URL} download>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>
+  {label}
+</a>

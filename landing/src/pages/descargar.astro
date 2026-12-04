@@ -1,0 +1,168 @@
+---
+import Base from "../layouts/Base.astro";
+import ApkButton from "../components/ApkButton.astro";
+import { APK_FILE, APK_URL, MIN_ANDROID, REPO_URL, VERSION } from "../config";
+---
+<Base
+  title="Descargar"
+  description={`Descargá el APK de Cinematik ${VERSION} para Android TV y Google TV y probalo en un emulador o en tu tele. Requiere ${MIN_ANDROID}.`}
+  page="descargar"
+>
+  <section class="wrap dl-intro" aria-labelledby="titulo">
+    <div class="stack" style="--gap: 16px; max-width: 760px">
+      <p class="eyebrow">Descargar</p>
+      <h1 id="titulo" class="h1">Probá Cinematik en tu tele</h1>
+      <p class="lede">
+        El APK sirve para un emulador de Android TV o para una tele con Android TV o Google TV. Como no viene de la
+        tienda, se instala a mano: con adb desde una computadora, o desde la tele con una app que permita instalar
+        archivos, que te va a pedir permiso para instalar apps de origen desconocido.
+      </p>
+    </div>
+
+    <div class="dl-panel">
+      <div class="dl-panel__info">
+        <p class="dl-panel__name">Cinematik <span class="mono">{VERSION}</span></p>
+        <dl class="dl-facts">
+          <div><dt>Archivo</dt><dd class="mono">{APK_FILE}</dd></div>
+          <div><dt>Para</dt><dd>Android TV y Google TV</dd></div>
+          <div><dt>Requiere</dt><dd>{MIN_ANDROID}</dd></div>
+          <div><dt>Probada en</dt><dd>Philips Google TV con Android 14</dd></div>
+        </dl>
+      </div>
+      <div class="dl-panel__action">
+        <ApkButton label="Descargar APK" />
+        <p class="fine">Se descarga desde la última versión publicada en <a href={`${REPO_URL}/releases`}>GitHub</a>.</p>
+        <p class="muted">Próximamente disponible en Google Play Store.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="como">
+    <h2 id="como" class="h2">Cómo instalarla</h2>
+    <div class="ways">
+      <article class="way reveal" aria-labelledby="emulador">
+        <h3 id="emulador" class="h3">En un emulador de Android TV</h3>
+        <ol>
+          <li>En Android Studio, creá un dispositivo de Android TV o Google TV con Android 8.0 o superior y arrancalo.</li>
+          <li>Arrastrá {APK_FILE} a la ventana del emulador, o instalalo desde la terminal:</li>
+        </ol>
+        <pre class="code">adb install -r {APK_FILE}</pre>
+      </article>
+      <article class="way reveal" aria-labelledby="tele">
+        <h3 id="tele" class="h3">En tu tele, con adb</h3>
+        <ol>
+          <li>En la tele, activá las opciones para desarrolladores y, dentro de ellas, la depuración por red.</li>
+          <li>Con la compu en la misma red, conectate a la tele e instalá el archivo:</li>
+        </ol>
+        <pre class="code">adb connect IP_DEL_TELEVISOR:5555
+adb install -r {APK_FILE}</pre>
+        <p class="fine">La primera vez, la tele pregunta si permitís la depuración desde esa computadora.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="wrap section section--last" aria-labelledby="saber">
+    <div class="panel know reveal">
+      <h2 id="saber" class="h2">Antes de instalarla</h2>
+      <ul class="arrow-list">
+        <li>La disponibilidad por plataforma es solo para Argentina.</li>
+        <li>Cinematik no reproduce video: abre la app oficial de cada plataforma, con la cuenta que tengas en ella.</li>
+        <li>Es gratis, no pide cuentas y no tiene publicidad.</li>
+        <li>El código está en <a href={REPO_URL}>GitHub</a>, bajo licencia MIT. También podés compilarla vos.</li>
+      </ul>
+      <p class="fine">Enlace directo al archivo: <a class="mono break" href={APK_URL}>{APK_URL}</a></p>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .dl-intro {
+    padding-top: clamp(40px, 7vw, 72px);
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+  .dl-panel {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+    gap: 32px 48px;
+    padding: clamp(24px, 4vw, 48px);
+    border-radius: var(--radius-tv);
+    background: var(--surface-1);
+    border: 1px solid var(--line);
+  }
+  .dl-panel__name {
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    font-weight: 800;
+  }
+  .dl-panel__name .mono {
+    color: var(--accent);
+    font-size: 0.7em;
+    font-weight: 500;
+  }
+  .dl-facts {
+    margin: 16px 0 0;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    border-top: 1px solid var(--surface-2);
+  }
+  .dl-facts > div {
+    display: contents;
+  }
+  .dl-facts dt,
+  .dl-facts dd {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--surface-2);
+  }
+  .dl-facts dt {
+    padding-right: 24px;
+    color: var(--text-3);
+    font-size: 0.875rem;
+  }
+  .dl-facts dd {
+    margin: 0;
+  }
+  .dl-panel__action {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .dl-panel__action :global(.btn) {
+    min-height: 56px;
+    padding-inline: 32px;
+    font-size: 1.125rem;
+  }
+  .ways {
+    margin-top: 32px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 24px;
+  }
+  .way {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: clamp(22px, 3vw, 32px);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+  }
+  .way ol {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--text-2);
+  }
+  .know {
+    padding: clamp(24px, 4vw, 48px);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .break {
+    overflow-wrap: anywhere;
+  }
+</style>
