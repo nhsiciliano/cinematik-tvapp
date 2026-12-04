@@ -6,15 +6,23 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// The TMDB key lives in the git-ignored local.properties (tmdb.apiKey=...) or in
-// the TMDB_API_KEY environment variable. It ends up inside the APK, which is fine
-// for local testing only: before publishing it has to move behind our own proxy.
+// Two ways to reach TMDB, both configured in the git-ignored local.properties (or the
+// environment variable in brackets):
+//   tmdb.proxyUrl [TMDB_PROXY_URL]  our proxy (see proxy/). The key stays on the server and
+//                                   is NOT compiled into the APK. Required for any build
+//                                   that leaves this machine.
+//   tmdb.apiKey   [TMDB_API_KEY]    talks to TMDB directly; the key ends up inside the APK.
+//                                   For local development only.
+// When both are set the proxy wins, so a key can never ship by accident alongside it.
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use(::load)
 }
+val tmdbProxyUrl: String =
+    (localProperties.getProperty("tmdb.proxyUrl") ?: System.getenv("TMDB_PROXY_URL") ?: "")
+        .trim().let { if (it.isEmpty() || it.endsWith("/")) it else "$it/" }
 val tmdbApiKey: String =
-    localProperties.getProperty("tmdb.apiKey") ?: System.getenv("TMDB_API_KEY") ?: ""
+    if (tmdbProxyUrl.isNotEmpty()) "" else localProperties.getProperty("tmdb.apiKey") ?: System.getenv("TMDB_API_KEY") ?: ""
 
 android {
     namespace = "com.cinematik.app"
@@ -29,6 +37,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+        buildConfigField("String", "TMDB_PROXY_URL", "\"$tmdbProxyUrl\"")
     }
 
     buildTypes {

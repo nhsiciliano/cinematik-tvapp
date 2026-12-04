@@ -6,8 +6,15 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import java.util.concurrent.ConcurrentHashMap
 
-/** Talks to TMDB directly. Before publishing, point BASE_URL at our own proxy and drop the key. */
-class TmdbRepository(private val apiKey: String, private val http: HttpClient) {
+/**
+ * Reads from TMDB, either directly with [apiKey] or through our proxy at [baseUrl], which
+ * adds the key on the server. With a proxy, [apiKey] is blank and no key leaves the device.
+ */
+class TmdbRepository(
+    private val apiKey: String,
+    private val http: HttpClient,
+    private val baseUrl: String = TMDB_URL,
+) {
 
     // Title pages are re-entered constantly with the Back key; skip even the disk cache then.
     private val detailsCache = ConcurrentHashMap<String, MediaDetails>()
@@ -74,8 +81,8 @@ class TmdbRepository(private val apiKey: String, private val http: HttpClient) {
         get("tv/$tvId/season/$seasonNumber")
 
     private suspend inline fun <reified T> get(path: String, vararg params: Pair<String, String>): T =
-        http.get("$BASE_URL$path") {
-            parameter("api_key", apiKey)
+        http.get("$baseUrl$path") {
+            if (apiKey.isNotBlank()) parameter("api_key", apiKey)
             parameter("language", LANGUAGE)
             params.forEach { (key, value) -> parameter(key, value) }
         }.body()
@@ -91,6 +98,6 @@ class TmdbRepository(private val apiKey: String, private val http: HttpClient) {
         }
 
         private const val LANGUAGE = "es-AR"
-        private const val BASE_URL = "https://api.themoviedb.org/3/"
+        const val TMDB_URL = "https://api.themoviedb.org/3/"
     }
 }

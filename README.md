@@ -55,14 +55,23 @@ Las plataformas que TMDB devuelve y que no están en esta lista se muestran como
 
 ## Configuración
 
-La clave de TMDB no está en el repositorio. Creá un archivo `local.properties` en la raíz del proyecto, que git ignora:
+La app puede leer de TMDB de dos maneras. Ninguna clave está en el repositorio: se configuran en `local.properties`, en la raíz del proyecto, que git ignora.
+
+**Con clave propia, para desarrollo.** La clave queda dentro del instalable, así que sirve solo para compilaciones que no salen de tu máquina:
 
 ```properties
 sdk.dir=/ruta/a/tu/Android/sdk
 tmdb.apiKey=TU_CLAVE_DE_TMDB
 ```
 
-También se puede pasar por la variable de entorno `TMDB_API_KEY`. Sin clave, la app compila pero muestra un aviso en lugar de cargar datos.
+**A través del proxy, para distribuir.** La clave vive en un servidor y el instalable no la contiene. El proxy está en la carpeta [`proxy/`](proxy/), con sus instrucciones de despliegue:
+
+```properties
+sdk.dir=/ruta/a/tu/Android/sdk
+tmdb.proxyUrl=https://cinematik-proxy.TU-SUBDOMINIO.workers.dev/tmdb/
+```
+
+Si están las dos, gana el proxy y la clave no se compila. También se pueden pasar por las variables de entorno `TMDB_PROXY_URL` y `TMDB_API_KEY`. Sin ninguna, la app compila pero muestra un aviso en lugar de cargar datos.
 
 ## Compilar e instalar
 
@@ -132,6 +141,8 @@ app/src/main/kotlin/com/cinematik/app/
     └── Components.kt        Tema, tipografía y componentes compartidos
 ```
 
+Fuera de la app, la carpeta `proxy/` contiene el servicio intermedio hacia TMDB, un Worker de Cloudflare en TypeScript.
+
 Tecnologías: Kotlin, Jetpack Compose for TV (`androidx.tv.material3`), Ktor con OkHttp, kotlinx.serialization y Coil.
 
 Para agregar una plataforma hay que sumarla en `ProviderCatalog.kt` y declarar su paquete en el bloque `<queries>` de `AndroidManifest.xml`; sin esa declaración Android no deja saber si la app está instalada.
@@ -139,7 +150,7 @@ Para agregar una plataforma hay que sumarla en `ProviderCatalog.kt` y declarar s
 ## Limitaciones conocidas
 
 - **La disponibilidad es solo para Argentina.** La región está fija en `TmdbRepository.REGION`.
-- **La clave de TMDB queda dentro del instalable.** Alcanza para uso personal. Antes de publicar la app en una tienda hay que mover los pedidos a un servidor intermedio propio.
+- **Compilada con `tmdb.apiKey`, la clave de TMDB queda dentro del instalable.** Para distribuir la app hay que compilarla con `tmdb.proxyUrl`.
 - **Wikidata no tiene identificadores para todos los títulos** y su servicio de consultas respondió entre 0,9 y 9 segundos desde un televisor. En esos casos la plataforma se abre en su inicio.
 - **"Popular" es el puntaje de TMDB**, no el ranking de cada plataforma, que ninguna publica.
 - **Los géneros de series son más amplios que su nombre.** TMDB no tiene "Bélica" para series sino "Guerra y política"; lo mismo pasa con Acción y Aventura, y con Fantasía y Ciencia ficción.

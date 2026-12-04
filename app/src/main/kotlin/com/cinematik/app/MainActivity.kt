@@ -39,7 +39,10 @@ import com.cinematik.app.ui.SeasonsViewModel
 class MainActivity : ComponentActivity() {
 
     private val http by lazy { Http.client(Http.okHttp(applicationContext)) }
-    private val repository by lazy { TmdbRepository(BuildConfig.TMDB_API_KEY, http) }
+    private val repository by lazy {
+        val proxy = BuildConfig.TMDB_PROXY_URL
+        TmdbRepository(BuildConfig.TMDB_API_KEY, http, proxy.ifEmpty { TmdbRepository.TMDB_URL })
+    }
     private val wikidata by lazy { WikidataRepository(http) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,8 +68,8 @@ class MainActivity : ComponentActivity() {
                         contentColor = Palette.TextPrimary,
                     ),
                 ) {
-                    if (BuildConfig.TMDB_API_KEY.isBlank()) {
-                        CenteredMessage("Falta la clave de TMDB: agregá tmdb.apiKey en local.properties y recompilá.")
+                    if (BuildConfig.TMDB_API_KEY.isBlank() && BuildConfig.TMDB_PROXY_URL.isEmpty()) {
+                        CenteredMessage("Falta configurar TMDB: agregá tmdb.proxyUrl o tmdb.apiKey en local.properties y recompilá.")
                     } else {
                         AppNavigation(repository, wikidata, initialDetailRoute(intent))
                     }

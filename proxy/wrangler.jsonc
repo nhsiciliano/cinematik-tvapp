@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cinematik-proxy",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  // 240 requests a minute per visitor address. Opening the home screen costs 16.
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 240, "period": 60 } }
+  ],
+  "observability": { "enabled": true }
+}

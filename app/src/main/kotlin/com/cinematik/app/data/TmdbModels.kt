@@ -104,8 +104,10 @@ data class MediaDetails(
             )
             .firstOrNull()?.key
 
-    private companion object {
-        val TRAILER_TYPES = listOf("Trailer", "Teaser")
+    // Not private: kotlinx.serialization finds a class's serializer through its companion,
+    // and on the JVM (unit tests) a private one is refused with IllegalAccessException.
+    companion object {
+        private val TRAILER_TYPES = listOf("Trailer", "Teaser")
     }
 }
 
