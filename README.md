@@ -4,6 +4,8 @@ Guía de cine y series para Android TV y Google TV. Buscás un título, ves su f
 
 Cinematik no reproduce ni aloja video. Toda la reproducción ocurre en las apps oficiales de cada plataforma, con la cuenta que el usuario tenga en ellas.
 
+**Sitio:** https://cinematik-tv.pages.dev · **Descarga:** [cinematik.apk](https://github.com/nhsiciliano/cinematik-tvapp/releases/latest/download/cinematik.apk)
+
 ![Inicio de Cinematik: destacado de Breaking Bad sobre la fila "Popular en Netflix"](docs/capturas/inicio.jpg)
 
 ![Ficha de Rocky con su puntuación y las plataformas donde verla en Argentina](docs/capturas/ficha.jpg)
